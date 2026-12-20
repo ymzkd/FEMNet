@@ -18,7 +18,7 @@ private:
     static constexpr ElementType type = ElementType::QuadMembrane;
     Eigen::Matrix2d JMatrix(double xi, double eta);
     Eigen::MatrixXd BMatrix(double xi, double eta);
-    femnet_detail::ConstitutiveScale::Handle membraneScale_;
+    MembraneStiffnessFactors membraneFactors_;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
     Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;

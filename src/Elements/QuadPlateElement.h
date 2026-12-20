@@ -29,7 +29,7 @@ private:
     Eigen::MatrixXd HVecs(Eigen::VectorXd shape_funcs);
     Eigen::MatrixXd BMatrix(double xi, double eta);
 
-    femnet_detail::ConstitutiveScale::Handle bendingScale_;
+    double mxxFactor_ = 1, myyFactor_ = 1, mxyFactor_ = 1;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
     Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
 

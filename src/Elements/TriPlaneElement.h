@@ -15,7 +15,7 @@ private:
 
     static constexpr ElementType type = ElementType::TriMembrane;
     Eigen::MatrixXd BMatrix();
-    femnet_detail::ConstitutiveScale::Handle membraneScale_;
+    MembraneStiffnessFactors membraneFactors_;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
     Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
 

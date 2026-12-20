@@ -4,6 +4,7 @@
 #ifndef SWIG
 #include<iostream>
 #include <vector>
+#include <memory>
 #endif
 
 #include "Components.h"

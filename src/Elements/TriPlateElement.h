@@ -18,7 +18,7 @@ private:
 
     Eigen::MatrixXd BMatrix(double L2, double L3);
 
-    femnet_detail::ConstitutiveScale::Handle bendingScale_;
+    double mxxFactor_ = 1, myyFactor_ = 1, mxyFactor_ = 1;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
 
     Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);

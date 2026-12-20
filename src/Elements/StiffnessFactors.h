@@ -13,31 +13,26 @@ struct PlateStiffnessFactors {
 
 #ifndef SWIG
 #include <cmath>
-#include <memory>
 #include <stdexcept>
 #include <Eigen/Core>
 
 namespace femnet_detail {
-// A null handle means identity (no allocation or square roots on that path).
-// Copies share only immutable coefficients. Keep the input values for exact IO.
-struct ConstitutiveScale {
-    const Eigen::Vector3d factors;
-    const Eigen::Vector3d roots;
-    explicit ConstitutiveScale(const Eigen::Vector3d& r)
-        : factors(r), roots(r.cwiseSqrt()) {}
+inline bool IsIdentity(double x, double y, double xy)
+{
+    return x == 1 && y == 1 && xy == 1;
+}
 
-    using Handle = std::shared_ptr<const ConstitutiveScale>;
-    static Handle Make(double x, double y, double xy) {
-        if (x == 1 && y == 1 && xy == 1) return {};
-        if (!(x > 0 && y > 0 && xy > 0 &&
-              std::isfinite(x) && std::isfinite(y) && std::isfinite(xy)))
-            throw std::invalid_argument("Stiffness factors must be finite and strictly positive");
-        return std::make_shared<const ConstitutiveScale>(Eigen::Vector3d(x, y, xy));
-    }
+inline void CheckFactors(double x, double y, double xy)
+{
+    if (!(x > 0 && y > 0 && xy > 0 &&
+          std::isfinite(x) && std::isfinite(y) && std::isfinite(xy)))
+        throw std::invalid_argument("Stiffness factors must be finite and strictly positive");
+}
 
-    Eigen::Matrix3d apply(const Eigen::Matrix3d& d) const {
-        return roots.asDiagonal() * d * roots.asDiagonal();
-    }
-};
+inline Eigen::Matrix3d ScaleConstitutive(const Eigen::Matrix3d& d, double x, double y, double xy)
+{
+    const Eigen::Vector3d roots(std::sqrt(x), std::sqrt(y), std::sqrt(xy));
+    return roots.asDiagonal() * d * roots.asDiagonal();
+}
 }
 #endif

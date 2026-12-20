@@ -36,17 +36,24 @@ template<class T> auto recover(T& e,const Field& u) {
 template<class T> void patch(T e) {
     constexpr bool plate=std::is_same_v<T,TriPlateElement>||std::is_same_v<T,QuadPlateElement>;
     auto f=e.GetStiffnessFactors(); const auto k=e.StiffnessMatrix();
-    auto identity=e.WithStiffnessFactors(f);
+    auto identity=e; identity.SetStiffnessFactors(f);
     expect((identity.StiffnessMatrix()-k).isZero(0),"all-one K");
     for(auto x:{0.,-1.,std::numeric_limits<double>::infinity(),std::numeric_limits<double>::quiet_NaN()}) {
         f.Fxy=x;
-        try { (void)e.WithStiffnessFactors(f); } catch(const std::invalid_argument&) {continue;}
+        try { e.SetStiffnessFactors(f); } catch(const std::invalid_argument&) {continue;}
         throw std::runtime_error("invalid factor accepted");
     }
     f.Fxx=.25; f.Fyy=.64; f.Fxy=.36;
     if constexpr(plate) { f.Mxx=.49; f.Myy=.81; f.Mxy=.16; }
-    auto scaled=e.WithStiffnessFactors(f);
+    auto scaled=e; scaled.SetStiffnessFactors(f);
     expect(e.GetStiffnessFactors().Fxx==1,"copy isolation");
+    if constexpr(plate) {
+        auto bad=f; bad.Fxx=.5; bad.Mxy=0;
+        bool rejected=false;
+        try { scaled.SetStiffnessFactors(bad); } catch(const std::invalid_argument&) {rejected=true;}
+        expect(rejected && scaled.GetStiffnessFactors().Fxx==f.Fxx &&
+               scaled.GetStiffnessFactors().Mxy==f.Mxy,"failed plate update is atomic");
+    }
     const auto ks=scaled.StiffnessMatrix();
     expect(ks.isApprox(ks.transpose(),1e-12),"symmetry");
     expect(scaled.NodeLumpedMass().isApprox(e.NodeLumpedMass(),0),"mass unchanged");
@@ -62,7 +69,7 @@ template<class T> void patch(T e) {
         for(int i=5;i<k.rows();i+=6) near(ks(i,i),k(i,i),"unchanged drilling");
         for(double r:{1.,.25}){
             auto g=e.GetStiffnessFactors();g.Fxx=g.Mxx=r;
-            auto c=e.WithStiffnessFactors(g);
+            auto c=e; c.SetStiffnessFactors(g);
             auto z=recover(c,field(.001,0,0,1e-5,0,0));
             near(z.Nx,312.5*r,"patch Nx");near(z.Ny,62.5*std::sqrt(r),"patch Ny");
             near(z.Mx,D*1e-5*r,"patch Mx");near(z.My,D*.2e-5*std::sqrt(r),"patch My");
@@ -78,7 +85,8 @@ void solve(double r) {
     for(int i:{1,2})n[i].Fix.BoundaryTypes[0]=ConstraintType::Free;
     Material mat(30000,.2);mat.id=0;m->Materials.push_back(mat);
     QuadPlateElement e(0,&n[0],&n[1],&n[2],&n[3],10,mat);
-    auto f=e.GetStiffnessFactors();f.Fxx=r;m->add_element(e.WithStiffnessFactors(f));
+    auto f=e.GetStiffnessFactors();f.Fxx=r;e.SetStiffnessFactors(f);m->add_element(e);
+    e.SetStiffnessFactors({}); // The model must retain its configured copy.
     std::vector<std::shared_ptr<LoadBase>> loads;
     for(int i:{1,2})loads.push_back(std::make_shared<NodeLoad>(i,156250,0,0));
     FELinearStaticOp op(m,loads);op.Compute();auto u=op.GetDisplacements();

@@ -44,11 +44,9 @@ Eigen::MatrixXd QuadPlaneElement::BMatrix(double xi, double eta)
     return BMat;
 }
 
-QuadPlaneElement QuadPlaneElement::WithStiffnessFactors(const MembraneStiffnessFactors& f) const
+void QuadPlaneElement::SetStiffnessFactors(const MembraneStiffnessFactors& f)
 {
-    auto copy = *this;
-    copy.membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
-    return copy;
+    membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
 }
 
 MembraneStiffnessFactors QuadPlaneElement::GetStiffnessFactors() const

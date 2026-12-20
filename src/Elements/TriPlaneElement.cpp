@@ -225,11 +225,9 @@ Eigen::MatrixXd TriPlaneElement::BMatrix()
     return mat / (2 * Area());
 }
 
-TriPlaneElement TriPlaneElement::WithStiffnessFactors(const MembraneStiffnessFactors& f) const
+void TriPlaneElement::SetStiffnessFactors(const MembraneStiffnessFactors& f)
 {
-    auto copy = *this;
-    copy.membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
-    return copy;
+    membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
 }
 
 MembraneStiffnessFactors TriPlaneElement::GetStiffnessFactors() const

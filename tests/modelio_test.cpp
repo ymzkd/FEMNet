@@ -239,10 +239,10 @@ int main()
     auto& quad = static_cast<QuadPlaneElement&>(*m1.Elements[4]);
     auto& dkt = static_cast<TriPlateElement&>(*m1.Elements[5]);
     auto& dkq = static_cast<QuadPlateElement&>(*m1.Elements[6]);
-    tri = tri.WithStiffnessFactors({.23, .58, .77});
-    quad = quad.WithStiffnessFactors({.72, 1., .19});
-    dkt = dkt.WithStiffnessFactors({.19, .79, 1., 1.25, .68, .85});
-    dkq = dkq.WithStiffnessFactors({.52, .91, 1., .15, 1., .34});
+    tri.SetStiffnessFactors({.23, .58, .77});
+    quad.SetStiffnessFactors({.72, 1., .19});
+    dkt.SetStiffnessFactors({.19, .79, 1., 1.25, .68, .85});
+    dkq.SetStiffnessFactors({.52, .91, 1., .15, 1., .34});
     m1.Save(path_a);
     FEModel m3; m3.Load(path_a); m3.Save(path_b);
     Check(ReadFile(path_a).find("STIFFNESS_FACTORS 4\n") != std::string::npos, "V4 sparse count");

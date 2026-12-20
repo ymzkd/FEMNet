@@ -320,12 +320,12 @@ Eigen::MatrixXd TriPlateElement::BMatrix(double L2, double L3)
 //	std::cout << "qy: " << qy << std::endl;
 // }
 
-TriPlateElement TriPlateElement::WithStiffnessFactors(const PlateStiffnessFactors& f) const
+void TriPlateElement::SetStiffnessFactors(const PlateStiffnessFactors& f)
 {
-    auto copy = *this;
-    copy.plane_element.membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
-    copy.bendingScale_ = femnet_detail::ConstitutiveScale::Make(f.Mxx, f.Myy, f.Mxy);
-    return copy;
+    const auto membrane = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
+    const auto bending = femnet_detail::ConstitutiveScale::Make(f.Mxx, f.Myy, f.Mxy);
+    plane_element.membraneScale_ = membrane;
+    bendingScale_ = bending;
 }
 
 PlateStiffnessFactors TriPlateElement::GetStiffnessFactors() const

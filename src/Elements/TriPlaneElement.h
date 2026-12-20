@@ -27,8 +27,8 @@ public:
     Node *Nodes[3];
     std::vector<Node *> NodesList() override { return std::vector<Node *>{Nodes[0], Nodes[1], Nodes[2]}; }
 
-    // Returns a configured copy; apply before adding the element to a model.
-    TriPlaneElement WithStiffnessFactors(const MembraneStiffnessFactors& factors) const;
+    // Changes this element; configure before adding it to a model.
+    void SetStiffnessFactors(const MembraneStiffnessFactors& factors);
     MembraneStiffnessFactors GetStiffnessFactors() const;
 
     TriPlaneElement() {};

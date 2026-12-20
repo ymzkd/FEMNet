@@ -52,8 +52,8 @@ public:
     // Thickness thickness;
     QuadPlaneElement plane_element;
 
-    // Returns a configured copy; apply before adding the element to a model.
-    QuadPlateElement WithStiffnessFactors(const PlateStiffnessFactors& factors) const;
+    // Changes this element; configure before adding it to a model.
+    void SetStiffnessFactors(const PlateStiffnessFactors& factors);
     PlateStiffnessFactors GetStiffnessFactors() const;
 
     QuadPlateElement() {};

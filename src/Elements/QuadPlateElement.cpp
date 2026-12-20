@@ -481,12 +481,12 @@ Eigen::MatrixXd QuadPlateElement::BMatrix(double xi, double eta)
 }
 */
 
-QuadPlateElement QuadPlateElement::WithStiffnessFactors(const PlateStiffnessFactors& f) const
+void QuadPlateElement::SetStiffnessFactors(const PlateStiffnessFactors& f)
 {
-    auto copy = *this;
-    copy.plane_element.membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
-    copy.bendingScale_ = femnet_detail::ConstitutiveScale::Make(f.Mxx, f.Myy, f.Mxy);
-    return copy;
+    const auto membrane = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
+    const auto bending = femnet_detail::ConstitutiveScale::Make(f.Mxx, f.Myy, f.Mxy);
+    plane_element.membraneScale_ = membrane;
+    bendingScale_ = bending;
 }
 
 PlateStiffnessFactors QuadPlateElement::GetStiffnessFactors() const

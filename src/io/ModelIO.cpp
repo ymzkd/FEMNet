@@ -157,7 +157,7 @@ void ReadFactors(std::istream& in, E& element)
         f.Myy = ReadToken<double>(in, "Myy");
         f.Mxy = ReadToken<double>(in, "Mxy");
     }
-    element = element.WithStiffnessFactors(f);
+    element.SetStiffnessFactors(f);
 }
 
 } // namespace

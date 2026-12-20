@@ -77,7 +77,9 @@ namespace FemNetTest
             var original = new QuadPlateElement(0, model.GetNode(0), model.GetNode(1),
                                                   model.GetNode(2), model.GetNode(3), 10.0, material);
             var factors = new PlateStiffnessFactors { Fxx = r };
-            model.add_element(original.WithStiffnessFactors(factors));
+            original.SetStiffnessFactors(factors);
+            model.add_element(original);
+            original.SetStiffnessFactors(new PlateStiffnessFactors());
             Check(original.GetStiffnessFactors().Fxx == 1, "unmodified original element");
             var loads = new VectorLoad();
             foreach (int i in new[] { 1, 2 }) loads.Add(new NodeLoad(i, 156250, 0, 0));

@@ -231,15 +231,17 @@ if (solver.Computed())
 PlateStiffnessFactors factors;
 factors.Fxx = 0.25;
 factors.Mxy = 0.6;
-model.add_element(plate.WithStiffnessFactors(factors));
+plate.SetStiffnessFactors(factors);
+model.add_element(plate);
 ```
 
 ```csharp
 var factors = new PlateStiffnessFactors { Fxx = 0.25, Mxy = 0.6 };
-model.add_element(plate.WithStiffnessFactors(factors));
+plate.SetStiffnessFactors(factors);
+model.add_element(plate);
 ```
 
-`WithStiffnessFactors` は設定済みの**コピー**を返す。元要素を別途モデルに追加しないこと。解析済み要素を後から直接書き換えるAPIではない。確認・編集には `GetStiffnessFactors()` で値を取得してから新たに設定する。モデルの全節点を登録してから要素を生成する。
+`SetStiffnessFactors` は要素を直接変更する。`add_element` は要素をコピーするので、通常は追加前に設定する。追加後に元の要素を変更しても、モデルには反映されない。モデルが保持する要素を直接編集した場合は解析を再実行する。全節点を登録してから要素を生成する。
 
 膜・曲げそれぞれの構成行列 D に、S = diag(√r₁, √r₂, √r₃) を用いて D′ = S D S を適用する。対角項は rᵢ倍、連成項は √(rᵢrⱼ) 倍。剛性と応力回復が同じ D′ を使う。ドリリング安定化は元剛性基準のまま、質量・自重は不変。全て1なら元の経路を使い、係数の追加の行列積・ヒープ確保は発生しない。
 

@@ -44,16 +44,32 @@ Eigen::MatrixXd QuadPlaneElement::BMatrix(double xi, double eta)
     return BMat;
 }
 
-Eigen::Matrix3d QuadPlaneElement::DMatrix()
+QuadPlaneElement QuadPlaneElement::WithStiffnessFactors(const MembraneStiffnessFactors& f) const
+{
+    auto copy = *this;
+    copy.membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
+    return copy;
+}
+
+MembraneStiffnessFactors QuadPlaneElement::GetStiffnessFactors() const
+{
+    if (!membraneScale_) return {};
+    const auto& r = membraneScale_->factors;
+    return {r[0], r[1], r[2]};
+}
+
+Eigen::Matrix3d QuadPlaneElement::DMatrix(bool unmodified)
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
         Mat.Poisson, 1, 0,
         0, 0, (1 - Mat.Poisson) / 2.0;
-    return Mat.Young / (1.0 - Mat.Poisson * Mat.Poisson) * mat;
+    Eigen::Matrix3d d = Mat.Young / (1.0 - Mat.Poisson * Mat.Poisson) * mat;
+    if (!unmodified && membraneScale_) return membraneScale_->apply(d);
+    return d;
 }
 
-Eigen::MatrixXd QuadPlaneElement::localStiffnessMatrix()
+Eigen::MatrixXd QuadPlaneElement::localStiffnessMatrix(bool unmodified)
 {
     const double intgp = 1.0 / sqrt(3.0);
     Eigen::Vector4d xi_list(-intgp, intgp, intgp, -intgp);
@@ -62,7 +78,7 @@ Eigen::MatrixXd QuadPlaneElement::localStiffnessMatrix()
     Eigen::MatrixXd K(total_dof_local, total_dof_local);
     K.setZero();
 
-    Eigen::Matrix3d DMat = DMatrix();
+    Eigen::Matrix3d DMat = DMatrix(unmodified);
     for (size_t i = 0; i < node_num; i++)
     {
         double detJ = JMatrix(xi_list(i), eta_list(i)).determinant();

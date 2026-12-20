@@ -385,3 +385,10 @@ target_include_directories(rewind_test PUBLIC ${FEMNET_INCLUDE_DIRS})
 configure_mkl_target(rewind_test)
 configure_cuda_target(rewind_test)
 
+
+# Local membrane/plate stiffness factors: constitutive patches and solved response.
+add_executable(stiffness_factors_test tests/stiffness_factors_test.cpp ${FEMNET_SOURCES}
+    $<$<BOOL:${CUDA_FOUND}>:${CUDA_SOLVER_SOURCES}>)
+target_include_directories(stiffness_factors_test PUBLIC ${FEMNET_INCLUDE_DIRS})
+configure_mkl_target(stiffness_factors_test)
+configure_cuda_target(stiffness_factors_test)

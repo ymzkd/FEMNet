@@ -320,13 +320,31 @@ Eigen::MatrixXd TriPlateElement::BMatrix(double L2, double L3)
 //	std::cout << "qy: " << qy << std::endl;
 // }
 
-Eigen::Matrix3d TriPlateElement::DMatrix()
+TriPlateElement TriPlateElement::WithStiffnessFactors(const PlateStiffnessFactors& f) const
+{
+    auto copy = *this;
+    copy.plane_element.membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
+    copy.bendingScale_ = femnet_detail::ConstitutiveScale::Make(f.Mxx, f.Myy, f.Mxy);
+    return copy;
+}
+
+PlateStiffnessFactors TriPlateElement::GetStiffnessFactors() const
+{
+    const auto f = plane_element.GetStiffnessFactors();
+    if (!bendingScale_) return {f.Fxx, f.Fyy, f.Fxy};
+    const auto& r = bendingScale_->factors;
+    return {f.Fxx, f.Fyy, f.Fxy, r[0], r[1], r[2]};
+}
+
+Eigen::Matrix3d TriPlateElement::DMatrix(bool unmodified)
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
         Mat.Poisson, 1, 0,
         0, 0, (1 - Mat.Poisson) / 2;
-    return Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    Eigen::Matrix3d d = Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    if (!unmodified && bendingScale_) return bendingScale_->apply(d);
+    return d;
 }
 
 // Eigen::MatrixXd TriPlateElement::localStiffnessMatrix_Save()
@@ -347,13 +365,13 @@ Eigen::Matrix3d TriPlateElement::DMatrix()
 //	return a2 * weight * mat;
 // }
 
-Eigen::MatrixXd TriPlateElement::localStiffnessMatrix()
+Eigen::MatrixXd TriPlateElement::localStiffnessMatrix(bool unmodified)
 {
     double weight = 1.0 / 3.0;
     double xi_list[3]{0.5, 0.5, 0};
     double eta_list[3]{0, 0.5, 0.5};
 
-    Eigen::Matrix3d DMat = DMatrix();
+    Eigen::Matrix3d DMat = DMatrix(unmodified);
     Eigen::MatrixXd mat = Eigen::MatrixXd::Zero(9, 9);
     for (size_t i = 0; i < 3; i++)
     {
@@ -656,7 +674,13 @@ Eigen::MatrixXd TriPlateElement::StiffnessMatrix()
     // Eigen::MatrixXd Kplt = localStiffnessMatrix();
     // std::cout << "K plane: \n" << Kpln << std::endl;
     // std::cout << "K plate: \n" << Kplt << std::endl;
-    double max_diag = std::max(Kpln.diagonal().maxCoeff(), Kplt.diagonal().maxCoeff());
+    // Drilling is numerical stabilization, not a physical stiffness factor.
+    // Reintegrate the unmodified reference only for a modified block.
+    const double refMembrane = plane_element.membraneScale_
+        ? plane_element.localStiffnessMatrix(true).diagonal().maxCoeff() : Kpln.diagonal().maxCoeff();
+    const double refBending = bendingScale_
+        ? localStiffnessMatrix(true).diagonal().maxCoeff() : Kplt.diagonal().maxCoeff();
+    const double max_diag = std::max(refMembrane, refBending);
 
     Eigen::Matrix3d Krotz = Eigen::Matrix3d::Identity() * max_diag / 1000;
 

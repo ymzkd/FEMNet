@@ -215,3 +215,34 @@ if (solver.Computed())
 }
 ```
 
+
+### 面・板要素の局所剛性係数
+
+材料や厚さを共用したまま、選択した要素だけ応答を変える。要素の既存の局所軸（既存の `beta` を含む）に対する無次元の倍率で、応力値そのものではない。
+
+| 対象 | 係数型と成分 |
+| --- | --- |
+| TriPlaneElement / QuadPlaneElement | `MembraneStiffnessFactors`: Fxx, Fyy, Fxy（膜） |
+| TriPlateElement (DKT) / QuadPlateElement (DKQ) | `PlateStiffnessFactors`: 上記3成分と Mxx, Myy, Mxy（曲げ・ねじり） |
+
+全成分の既定値は1。有限の正の値のみ（ゼロ解放は対象外）。Fxyは面内せん断、Mxyは板のねじり。横せん断変形成分 Vxx/Vyy はこの要素の独立な剛性ではないため設けていない。
+
+```cpp
+PlateStiffnessFactors factors;
+factors.Fxx = 0.25;
+factors.Mxy = 0.6;
+model.add_element(plate.WithStiffnessFactors(factors));
+```
+
+```csharp
+var factors = new PlateStiffnessFactors { Fxx = 0.25, Mxy = 0.6 };
+model.add_element(plate.WithStiffnessFactors(factors));
+```
+
+`WithStiffnessFactors` は設定済みの**コピー**を返す。元要素を別途モデルに追加しないこと。解析済み要素を後から直接書き換えるAPIではない。確認・編集には `GetStiffnessFactors()` で値を取得してから新たに設定する。モデルの全節点を登録してから要素を生成する。
+
+膜・曲げそれぞれの構成行列 D に、S = diag(√r₁, √r₂, √r₃) を用いて D′ = S D S を適用する。対角項は rᵢ倍、連成項は √(rᵢrⱼ) 倍。剛性と応力回復が同じ D′ を使う。ドリリング安定化は元剛性基準のまま、質量・自重は不変。全て1なら元の経路を使い、係数の追加の行列積・ヒープ確保は発生しない。
+
+保存・読込: 係数が全て1なら従来の V3 のまま。変更要素がある場合のみ V4 にその要素の係数を保存する。旧モデル(V2/V3)の係数は全て1として読み込む。V4は旧版リーダでは開けない。C++ ABI が変わるためネイティブライブラリとバインディングは同じソースから再ビルドする。
+
+検証: `stiffness_factors_test`（全4形式のパッチ試験、荷重制御変位、保存再解析）、`modelio_test`（型別の保存・読込）、`csharp/FemNetTest.csproj`（C#から荷重制御変位と連成応力）。

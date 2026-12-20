@@ -2,6 +2,7 @@
 #define _TRI_PLANE_ELEMENT_
 
 #include "PlaneElement.h"
+#include "StiffnessFactors.h"
 
 class TriPlaneElement : public PlaneElementBase
 {
@@ -14,8 +15,9 @@ private:
 
     static constexpr ElementType type = ElementType::TriMembrane;
     Eigen::MatrixXd BMatrix();
-    Eigen::Matrix3d DMatrix();
-    Eigen::MatrixXd localStiffnessMatrix();
+    femnet_detail::ConstitutiveScale::Handle membraneScale_;
+    Eigen::Matrix3d DMatrix(bool unmodified = false);
+    Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
 
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 
@@ -24,6 +26,10 @@ private:
 public:
     Node *Nodes[3];
     std::vector<Node *> NodesList() override { return std::vector<Node *>{Nodes[0], Nodes[1], Nodes[2]}; }
+
+    // Returns a configured copy; apply before adding the element to a model.
+    TriPlaneElement WithStiffnessFactors(const MembraneStiffnessFactors& factors) const;
+    MembraneStiffnessFactors GetStiffnessFactors() const;
 
     TriPlaneElement() {};
     TriPlaneElement(Node *n0, Node *n1, Node *n2, double t, Material mat, double beta = 0);

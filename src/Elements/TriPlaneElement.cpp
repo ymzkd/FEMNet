@@ -225,19 +225,35 @@ Eigen::MatrixXd TriPlaneElement::BMatrix()
     return mat / (2 * Area());
 }
 
-Eigen::Matrix3d TriPlaneElement::DMatrix()
+TriPlaneElement TriPlaneElement::WithStiffnessFactors(const MembraneStiffnessFactors& f) const
+{
+    auto copy = *this;
+    copy.membraneScale_ = femnet_detail::ConstitutiveScale::Make(f.Fxx, f.Fyy, f.Fxy);
+    return copy;
+}
+
+MembraneStiffnessFactors TriPlaneElement::GetStiffnessFactors() const
+{
+    if (!membraneScale_) return {};
+    const auto& r = membraneScale_->factors;
+    return {r[0], r[1], r[2]};
+}
+
+Eigen::Matrix3d TriPlaneElement::DMatrix(bool unmodified)
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
         Mat.Poisson, 1, 0,
         0, 0, (1 - Mat.Poisson) / 2;
-    return Mat.Young / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    Eigen::Matrix3d d = Mat.Young / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    if (!unmodified && membraneScale_) return membraneScale_->apply(d);
+    return d;
 }
 
-Eigen::MatrixXd TriPlaneElement::localStiffnessMatrix()
+Eigen::MatrixXd TriPlaneElement::localStiffnessMatrix(bool unmodified)
 {
     Eigen::MatrixXd BMat = BMatrix();
-    Eigen::MatrixXd DMat = DMatrix();
+    Eigen::MatrixXd DMat = DMatrix(unmodified);
 
     Eigen::MatrixXd K = thickness.plane_thick * Area() * BMat.transpose() * DMat * BMat;
     return K;

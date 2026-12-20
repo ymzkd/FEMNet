@@ -233,6 +233,23 @@ int main()
               "RigidLink slaves の往復");
     }
 
+    // V4 records use vector positions (not user ids), include only modified
+    // elements, and preserve all input factors, without rounding sqrt(r)^2.
+    auto& tri = static_cast<TriPlaneElement&>(*m1.Elements[3]);
+    auto& quad = static_cast<QuadPlaneElement&>(*m1.Elements[4]);
+    auto& dkt = static_cast<TriPlateElement&>(*m1.Elements[5]);
+    auto& dkq = static_cast<QuadPlateElement&>(*m1.Elements[6]);
+    tri = tri.WithStiffnessFactors({.23, .58, .77});
+    quad = quad.WithStiffnessFactors({.72, 1., .19});
+    dkt = dkt.WithStiffnessFactors({.19, .79, 1., 1.25, .68, .85});
+    dkq = dkq.WithStiffnessFactors({.52, .91, 1., .15, 1., .34});
+    m1.Save(path_a);
+    FEModel m3; m3.Load(path_a); m3.Save(path_b);
+    Check(ReadFile(path_a).find("STIFFNESS_FACTORS 4\n") != std::string::npos, "V4 sparse count");
+    Check(ReadFile(path_a) == ReadFile(path_b), "V4 exact round trip");
+    for (int i = 3; i <= 6; ++i)
+        Check(m3.Elements[i]->StiffnessMatrix().isApprox(m1.Elements[i]->StiffnessMatrix(), 1e-13),
+              "V4 recovered element stiffness");
     std::cout << "\n";
     if (g_failures == 0)
     {

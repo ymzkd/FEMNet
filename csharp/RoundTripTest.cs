@@ -64,8 +64,34 @@ namespace FemNetTest
             return m;
         }
 
+        // Public SWIG API: load control and the stress recovery use the same local factors.
+        static void CheckLocalStiffnessFactors(double r)
+        {
+            var model = new FEModel();
+            model.AddNode(0, 0, 0, 0); model.AddNode(1, 1000, 0, 0);
+            model.AddNode(2, 1000, 1000, 0); model.AddNode(3, 0, 1000, 0);
+            for (int i = 0; i < 4; ++i) model.GetNode(i).Fix.FixAll();
+            foreach (int i in new[] { 1, 2 })
+                model.GetNode(i).Fix.BoundaryTypes[0] = ConstraintType.Free;
+            var material = model.AddMaterial(30000, 0.2);
+            var original = new QuadPlateElement(0, model.GetNode(0), model.GetNode(1),
+                                                  model.GetNode(2), model.GetNode(3), 10.0, material);
+            var factors = new PlateStiffnessFactors { Fxx = r };
+            model.add_element(original.WithStiffnessFactors(factors));
+            Check(original.GetStiffnessFactors().Fxx == 1, "unmodified original element");
+            var loads = new VectorLoad();
+            foreach (int i in new[] { 1, 2 }) loads.Add(new NodeLoad(i, 156250, 0, 0));
+            var solver = new FELinearStaticOp(model, loads);
+            solver.Compute();
+            Check(Math.Abs(solver.GetDisplacements()[1].Dx() - 1 / r) < 1e-8, "C# load-controlled displacement");
+            Check(Math.Abs(solver.GetPlateStressData(0, 0, 0).Ny - 62.5 / Math.Sqrt(r)) < 1e-8,
+                  "C# coupled membrane resultant");
+        }
+
         static int Main()
         {
+            CheckLocalStiffnessFactors(1);
+            CheckLocalStiffnessFactors(0.25);
             Console.WriteLine("ModelIO C# round-trip test");
 
             const string pathA = "csharp_a.txt";

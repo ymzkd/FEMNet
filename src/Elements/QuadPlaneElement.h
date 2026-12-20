@@ -2,6 +2,7 @@
 #define _QUAD_PLANE_ELEMENT_
 
 #include "PlaneElement.h"
+#include "StiffnessFactors.h"
 
 class QuadPlaneElement : public PlaneElementBase
 {
@@ -17,8 +18,9 @@ private:
     static constexpr ElementType type = ElementType::QuadMembrane;
     Eigen::Matrix2d JMatrix(double xi, double eta);
     Eigen::MatrixXd BMatrix(double xi, double eta);
-    Eigen::Matrix3d DMatrix();
-    Eigen::MatrixXd localStiffnessMatrix();
+    femnet_detail::ConstitutiveScale::Handle membraneScale_;
+    Eigen::Matrix3d DMatrix(bool unmodified = false);
+    Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 
     Eigen::MatrixXd trans_matrix();
@@ -28,6 +30,10 @@ public:
     std::vector<Node *> NodesList() override { return std::vector<Node *>{Nodes[0], Nodes[1], Nodes[2], Nodes[3]}; }
     // Plane plane;
     // Thickness thickness;
+
+    // Returns a configured copy; apply before adding the element to a model.
+    QuadPlaneElement WithStiffnessFactors(const MembraneStiffnessFactors& factors) const;
+    MembraneStiffnessFactors GetStiffnessFactors() const;
 
     QuadPlaneElement() {};
     QuadPlaneElement(Node *n0, Node *n1, Node *n2, Node *n3, double t, Material mat, double beta = 0.0);

@@ -2,6 +2,7 @@
 #define _TRI_PLATE_ELEMENT_
 
 #include "PlaneElement.h"
+#include "StiffnessFactors.h"
 #include "TriPlaneElement.h"
 
 class TriPlateElement : public PlaneElementBase
@@ -17,9 +18,10 @@ private:
 
     Eigen::MatrixXd BMatrix(double L2, double L3);
 
-    Eigen::Matrix3d DMatrix();
+    femnet_detail::ConstitutiveScale::Handle bendingScale_;
+    Eigen::Matrix3d DMatrix(bool unmodified = false);
 
-    Eigen::MatrixXd localStiffnessMatrix();
+    Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
 
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 
@@ -32,6 +34,10 @@ public:
     // Thickness thickness;
 
     TriPlaneElement plane_element;
+
+    // Returns a configured copy; apply before adding the element to a model.
+    TriPlateElement WithStiffnessFactors(const PlateStiffnessFactors& factors) const;
+    PlateStiffnessFactors GetStiffnessFactors() const;
 
     TriPlateElement() {};
     TriPlateElement(Node *n0, Node *n1, Node *n2, Thickness t, Material mat, double beta = 0);

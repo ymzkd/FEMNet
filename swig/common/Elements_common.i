@@ -128,6 +128,7 @@
 %include "Elements/BeamElement.h"
 %include "Elements/ComplexBeamElement.h"
 %include "Elements/PlaneElement.h"
+%include "Elements/StiffnessFactors.h"
 %include "Elements/TriPlaneElement.h"
 %include "Elements/QuadPlaneElement.h"
 %include "Elements/TriPlateElement.h"

@@ -2,6 +2,7 @@
 #define _QUAD_PLATE_ELEMENT_
 
 #include "PlaneElement.h"
+#include "StiffnessFactors.h"
 #include "QuadPlaneElement.h"   
 
 class QuadPlateElement : public PlaneElementBase
@@ -28,8 +29,9 @@ private:
     Eigen::MatrixXd HVecs(Eigen::VectorXd shape_funcs);
     Eigen::MatrixXd BMatrix(double xi, double eta);
 
-    Eigen::Matrix3d DMatrix();
-    Eigen::MatrixXd localStiffnessMatrix();
+    femnet_detail::ConstitutiveScale::Handle bendingScale_;
+    Eigen::Matrix3d DMatrix(bool unmodified = false);
+    Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
 
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 
@@ -49,6 +51,10 @@ public:
     // Plane plane;
     // Thickness thickness;
     QuadPlaneElement plane_element;
+
+    // Returns a configured copy; apply before adding the element to a model.
+    QuadPlateElement WithStiffnessFactors(const PlateStiffnessFactors& factors) const;
+    PlateStiffnessFactors GetStiffnessFactors() const;
 
     QuadPlateElement() {};
     QuadPlateElement(Node *n0, Node *n1, Node *n2, Node *n3, double t, Material mat, double beta = 0);

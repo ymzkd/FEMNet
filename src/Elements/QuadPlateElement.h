@@ -2,7 +2,6 @@
 #define _QUAD_PLATE_ELEMENT_
 
 #include "PlaneElement.h"
-#include "StiffnessFactors.h"
 #include "QuadPlaneElement.h"   
 
 class QuadPlateElement : public PlaneElementBase
@@ -29,7 +28,11 @@ private:
     Eigen::MatrixXd HVecs(Eigen::VectorXd shape_funcs);
     Eigen::MatrixXd BMatrix(double xi, double eta);
 
-    double mxxFactor_ = 1, myyFactor_ = 1, mxyFactor_ = 1;
+    struct BendingStiffnessFactors
+    {
+        double Mxx = 1, Myy = 1, Mxy = 1;
+    };
+    BendingStiffnessFactors bendingFactors_;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
     Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
 

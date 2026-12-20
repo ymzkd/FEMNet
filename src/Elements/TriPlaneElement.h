@@ -2,7 +2,6 @@
 #define _TRI_PLANE_ELEMENT_
 
 #include "PlaneElement.h"
-#include "StiffnessFactors.h"
 
 class TriPlaneElement : public PlaneElementBase
 {

@@ -227,7 +227,7 @@ Eigen::MatrixXd TriPlaneElement::BMatrix()
 
 void TriPlaneElement::SetStiffnessFactors(const MembraneStiffnessFactors& f)
 {
-    femnet_detail::CheckFactors(f.Fxx, f.Fyy, f.Fxy);
+    CheckStiffnessFactors(f.Fxx, f.Fyy, f.Fxy);
     membraneFactors_ = f;
 }
 
@@ -244,8 +244,8 @@ Eigen::Matrix3d TriPlaneElement::DMatrix(bool unmodified)
         0, 0, (1 - Mat.Poisson) / 2;
     Eigen::Matrix3d d = Mat.Young / (1 - Mat.Poisson * Mat.Poisson) * mat;
     const auto& f = membraneFactors_;
-    if (!unmodified && !femnet_detail::IsIdentity(f.Fxx, f.Fyy, f.Fxy))
-        return femnet_detail::ScaleConstitutive(d, f.Fxx, f.Fyy, f.Fxy);
+    if (!unmodified && !HasUnitStiffnessFactors(f.Fxx, f.Fyy, f.Fxy))
+        return ScaleConstitutive(d, f.Fxx, f.Fyy, f.Fxy);
     return d;
 }
 

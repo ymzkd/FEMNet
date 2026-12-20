@@ -322,17 +322,15 @@ Eigen::MatrixXd TriPlateElement::BMatrix(double L2, double L3)
 
 void TriPlateElement::SetStiffnessFactors(const PlateStiffnessFactors& f)
 {
-    femnet_detail::CheckFactors(f.Mxx, f.Myy, f.Mxy);
+    CheckStiffnessFactors(f.Mxx, f.Myy, f.Mxy);
     plane_element.SetStiffnessFactors({f.Fxx, f.Fyy, f.Fxy});
-    mxxFactor_ = f.Mxx;
-    myyFactor_ = f.Myy;
-    mxyFactor_ = f.Mxy;
+    bendingFactors_ = {f.Mxx, f.Myy, f.Mxy};
 }
 
 PlateStiffnessFactors TriPlateElement::GetStiffnessFactors() const
 {
     const auto f = plane_element.GetStiffnessFactors();
-    return {f.Fxx, f.Fyy, f.Fxy, mxxFactor_, myyFactor_, mxyFactor_};
+    return {f.Fxx, f.Fyy, f.Fxy, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy};
 }
 
 Eigen::Matrix3d TriPlateElement::DMatrix(bool unmodified)
@@ -342,8 +340,8 @@ Eigen::Matrix3d TriPlateElement::DMatrix(bool unmodified)
         Mat.Poisson, 1, 0,
         0, 0, (1 - Mat.Poisson) / 2;
     Eigen::Matrix3d d = Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
-    if (!unmodified && !femnet_detail::IsIdentity(mxxFactor_, myyFactor_, mxyFactor_))
-        return femnet_detail::ScaleConstitutive(d, mxxFactor_, myyFactor_, mxyFactor_);
+    if (!unmodified && !HasUnitStiffnessFactors(bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy))
+        return ScaleConstitutive(d, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy);
     return d;
 }
 
@@ -677,9 +675,9 @@ Eigen::MatrixXd TriPlateElement::StiffnessMatrix()
     // Drilling is numerical stabilization, not a physical stiffness factor.
     // Reintegrate the unmodified reference only for a modified block.
     const auto f = plane_element.GetStiffnessFactors();
-    const double refMembrane = !femnet_detail::IsIdentity(f.Fxx, f.Fyy, f.Fxy)
+    const double refMembrane = !HasUnitStiffnessFactors(f.Fxx, f.Fyy, f.Fxy)
         ? plane_element.localStiffnessMatrix(true).diagonal().maxCoeff() : Kpln.diagonal().maxCoeff();
-    const double refBending = !femnet_detail::IsIdentity(mxxFactor_, myyFactor_, mxyFactor_)
+    const double refBending = !HasUnitStiffnessFactors(bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy)
         ? localStiffnessMatrix(true).diagonal().maxCoeff() : Kplt.diagonal().maxCoeff();
     const double max_diag = std::max(refMembrane, refBending);
 

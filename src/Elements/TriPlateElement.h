@@ -2,7 +2,6 @@
 #define _TRI_PLATE_ELEMENT_
 
 #include "PlaneElement.h"
-#include "StiffnessFactors.h"
 #include "TriPlaneElement.h"
 
 class TriPlateElement : public PlaneElementBase
@@ -18,7 +17,11 @@ private:
 
     Eigen::MatrixXd BMatrix(double L2, double L3);
 
-    double mxxFactor_ = 1, myyFactor_ = 1, mxyFactor_ = 1;
+    struct BendingStiffnessFactors
+    {
+        double Mxx = 1, Myy = 1, Mxy = 1;
+    };
+    BendingStiffnessFactors bendingFactors_;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
 
     Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);

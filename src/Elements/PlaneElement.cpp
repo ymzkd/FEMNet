@@ -1,5 +1,21 @@
 #include "PlaneElement.h"
 
+#include <cmath>
+#include <stdexcept>
+
+void PlaneElementBase::CheckStiffnessFactors(double x, double y, double xy)
+{
+    if (!(x > 0 && y > 0 && xy > 0 &&
+          std::isfinite(x) && std::isfinite(y) && std::isfinite(xy)))
+        throw std::invalid_argument("Stiffness factors must be finite and strictly positive");
+}
+
+Eigen::Matrix3d PlaneElementBase::ScaleConstitutive(const Eigen::Matrix3d& d, double x, double y, double xy)
+{
+    const Eigen::Vector3d roots(std::sqrt(x), std::sqrt(y), std::sqrt(xy));
+    return roots.asDiagonal() * d * roots.asDiagonal();
+}
+
 std::ostream &operator<<(std::ostream &os, const MembraneStressData &strs)
 {
     os << "Membrane Stress  " << "sig x: " << strs.sigx << "sig y: " << strs.sigy

@@ -2,7 +2,6 @@
 #define _QUAD_PLANE_ELEMENT_
 
 #include "PlaneElement.h"
-#include "StiffnessFactors.h"
 
 class QuadPlaneElement : public PlaneElementBase
 {

@@ -483,9 +483,10 @@ Eigen::MatrixXd QuadPlateElement::BMatrix(double xi, double eta)
 
 void QuadPlateElement::SetStiffnessFactors(const PlateStiffnessFactors& f)
 {
-    CheckStiffnessFactors(f.Mxx, f.Myy, f.Mxy);
+    const BendingStiffnessFactors bending{f.Mxx, f.Myy, f.Mxy};
+    bending.Validate();
     plane_element.SetStiffnessFactors({f.Fxx, f.Fyy, f.Fxy});
-    bendingFactors_ = {f.Mxx, f.Myy, f.Mxy};
+    bendingFactors_ = bending;
 }
 
 PlateStiffnessFactors QuadPlateElement::GetStiffnessFactors() const
@@ -501,7 +502,7 @@ Eigen::Matrix3d QuadPlateElement::DMatrix(bool unmodified)
         Mat.Poisson, 1, 0,
         0, 0, (1.0 - Mat.Poisson) / 2.0;
     Eigen::Matrix3d d = Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
-    if (!unmodified && !HasUnitStiffnessFactors(bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy))
+    if (!unmodified && !bendingFactors_.IsUnity())
         return ScaleConstitutive(d, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy);
     return d;
 }
@@ -1041,9 +1042,9 @@ Eigen::MatrixXd QuadPlateElement::StiffnessMatrix()
     // Drilling is numerical stabilization, not a physical stiffness factor.
     // Reintegrate the unmodified reference only for a modified block.
     const auto f = plane_element.GetStiffnessFactors();
-    const double refMembrane = !HasUnitStiffnessFactors(f.Fxx, f.Fyy, f.Fxy)
+    const double refMembrane = !f.IsUnity()
         ? plane_element.localStiffnessMatrix(true).diagonal().maxCoeff() : Kpln.diagonal().maxCoeff();
-    const double refBending = !HasUnitStiffnessFactors(bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy)
+    const double refBending = !bendingFactors_.IsUnity()
         ? localStiffnessMatrix(true).diagonal().maxCoeff() : Kplt.diagonal().maxCoeff();
     const double max_diag = std::max(refMembrane, refBending);
 

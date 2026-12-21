@@ -3,11 +3,24 @@
 #include <cmath>
 #include <stdexcept>
 
-void PlaneElementBase::CheckStiffnessFactors(double x, double y, double xy)
+namespace
+{
+void ValidateFactors(double x, double y, double xy)
 {
     if (!(x > 0 && y > 0 && xy > 0 &&
           std::isfinite(x) && std::isfinite(y) && std::isfinite(xy)))
         throw std::invalid_argument("Stiffness factors must be finite and strictly positive");
+}
+} // namespace
+
+void MembraneStiffnessFactors::Validate() const
+{
+    ValidateFactors(Fxx, Fyy, Fxy);
+}
+
+void PlaneElementBase::BendingStiffnessFactors::Validate() const
+{
+    ValidateFactors(Mxx, Myy, Mxy);
 }
 
 Eigen::Matrix3d PlaneElementBase::ScaleConstitutive(const Eigen::Matrix3d& d, double x, double y, double xy)

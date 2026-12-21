@@ -17,10 +17,6 @@ private:
 
     Eigen::MatrixXd BMatrix(double L2, double L3);
 
-    struct BendingStiffnessFactors
-    {
-        double Mxx = 1, Myy = 1, Mxy = 1;
-    };
     BendingStiffnessFactors bendingFactors_;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
 

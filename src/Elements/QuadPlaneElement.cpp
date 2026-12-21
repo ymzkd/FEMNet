@@ -46,7 +46,7 @@ Eigen::MatrixXd QuadPlaneElement::BMatrix(double xi, double eta)
 
 void QuadPlaneElement::SetStiffnessFactors(const MembraneStiffnessFactors& f)
 {
-    CheckStiffnessFactors(f.Fxx, f.Fyy, f.Fxy);
+    f.Validate();
     membraneFactors_ = f;
 }
 
@@ -63,7 +63,7 @@ Eigen::Matrix3d QuadPlaneElement::DMatrix(bool unmodified)
         0, 0, (1 - Mat.Poisson) / 2.0;
     Eigen::Matrix3d d = Mat.Young / (1.0 - Mat.Poisson * Mat.Poisson) * mat;
     const auto& f = membraneFactors_;
-    if (!unmodified && !HasUnitStiffnessFactors(f.Fxx, f.Fyy, f.Fxy))
+    if (!unmodified && !f.IsUnity())
         return ScaleConstitutive(d, f.Fxx, f.Fyy, f.Fxy);
     return d;
 }

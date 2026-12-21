@@ -28,10 +28,6 @@ private:
     Eigen::MatrixXd HVecs(Eigen::VectorXd shape_funcs);
     Eigen::MatrixXd BMatrix(double xi, double eta);
 
-    struct BendingStiffnessFactors
-    {
-        double Mxx = 1, Myy = 1, Mxy = 1;
-    };
     BendingStiffnessFactors bendingFactors_;
     Eigen::Matrix3d DMatrix(bool unmodified = false);
     Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);

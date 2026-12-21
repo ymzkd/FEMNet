@@ -8,6 +8,10 @@
 struct MembraneStiffnessFactors
 {
     double Fxx = 1, Fyy = 1, Fxy = 1;
+#ifndef SWIG
+    bool IsUnity() const { return Fxx == 1 && Fyy == 1 && Fxy == 1; }
+    void Validate() const;
+#endif
 };
 
 struct PlateStiffnessFactors
@@ -43,11 +47,12 @@ public:
 
 #ifndef SWIG
 protected:
-    static bool HasUnitStiffnessFactors(double x, double y, double xy)
+    struct BendingStiffnessFactors
     {
-        return x == 1 && y == 1 && xy == 1;
-    }
-    static void CheckStiffnessFactors(double x, double y, double xy);
+        double Mxx = 1, Myy = 1, Mxy = 1;
+        bool IsUnity() const { return Mxx == 1 && Myy == 1 && Mxy == 1; }
+        void Validate() const;
+    };
     static Eigen::Matrix3d ScaleConstitutive(const Eigen::Matrix3d& d, double x, double y, double xy);
 #endif
 };

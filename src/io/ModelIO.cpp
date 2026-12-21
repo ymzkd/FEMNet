@@ -10,6 +10,9 @@
 //   - 材料は要素が値コピーで保持し位置を復元できないため、要素ごとに
 //     材料定数(Young/Poisson/dense)をインライン保存する。
 //
+// V4 adds a sparse STIFFNESS_FACTORS block before END only when required.
+//   STIFFNESS_FACTORS <count>  ... <element vector index> <Fxx> <Fyy> <Fxy> [<Mxx> <Myy> <Mxy>]
+// Records are in ascending index order. Models without overrides are still written as V3.
 // フォーマット(v3, 空白・改行非依存のトークン列):
 //   FEMNET_MODEL_TEXT_V3
 //   GRAVITY <g>
@@ -35,6 +38,7 @@
 // TriMembrane/QuadMembrane/DKT/DKQ/SupportSpring)。
 
 #include <fstream>
+#include <type_traits>
 #include <sstream>
 #include <iomanip>
 #include <stdexcept>
@@ -46,6 +50,7 @@
 
 namespace {
 
+const char *kMagicWithFactors = "FEMNET_MODEL_TEXT_V4";
 const char *kMagic = "FEMNET_MODEL_TEXT_V3";
 const char *kMagicV2 = "FEMNET_MODEL_TEXT_V2"; // 旧形式(読み込みのみ対応)
 
@@ -126,6 +131,35 @@ void ExpectKeyword(std::istream &is, const char *keyword)
                                  "' を期待しましたが '" + tok + "' でした");
 }
 
+template <typename E>
+void AppendFactors(std::ostream& out, size_t index, const E& e, size_t& count)
+{
+    const auto f = e.GetStiffnessFactors();
+    constexpr bool plate = std::is_same_v<E, TriPlateElement> || std::is_same_v<E, QuadPlateElement>;
+    bool active = f.Fxx != 1 || f.Fyy != 1 || f.Fxy != 1;
+    if constexpr (plate) active = active || f.Mxx != 1 || f.Myy != 1 || f.Mxy != 1;
+    if (!active) return;
+    out << index << " " << f.Fxx << " " << f.Fyy << " " << f.Fxy;
+    if constexpr (plate) out << " " << f.Mxx << " " << f.Myy << " " << f.Mxy;
+    out << "\n";
+    ++count;
+}
+
+template <typename E>
+void ReadFactors(std::istream& in, E& element)
+{
+    auto f = element.GetStiffnessFactors();
+    f.Fxx = ReadToken<double>(in, "Fxx");
+    f.Fyy = ReadToken<double>(in, "Fyy");
+    f.Fxy = ReadToken<double>(in, "Fxy");
+    if constexpr (std::is_same_v<E, TriPlateElement> || std::is_same_v<E, QuadPlateElement>) {
+        f.Mxx = ReadToken<double>(in, "Mxx");
+        f.Myy = ReadToken<double>(in, "Myy");
+        f.Mxy = ReadToken<double>(in, "Mxy");
+    }
+    element.SetStiffnessFactors(f);
+}
+
 } // namespace
 
 void FEModel::Save(const std::string &path)
@@ -141,7 +175,20 @@ void FEModel::Save(const std::string &path)
     const Node *node_base = Nodes.empty() ? nullptr : &Nodes[0];
     const Section *sec_base = Sections.empty() ? nullptr : &Sections[0];
 
-    ofs << kMagic << "\n";
+    std::ostringstream factorRecords;
+    factorRecords << std::setprecision(17);
+    size_t factorCount = 0;
+    for (size_t i = 0; i < Elements.size(); ++i) {
+        auto& e = *Elements[i];
+        switch (e.Type()) {
+        case ElementType::TriMembrane: AppendFactors(factorRecords, i, static_cast<TriPlaneElement&>(e), factorCount); break;
+        case ElementType::QuadMembrane: AppendFactors(factorRecords, i, static_cast<QuadPlaneElement&>(e), factorCount); break;
+        case ElementType::DKT: AppendFactors(factorRecords, i, static_cast<TriPlateElement&>(e), factorCount); break;
+        case ElementType::DKQ: AppendFactors(factorRecords, i, static_cast<QuadPlateElement&>(e), factorCount); break;
+        default: break;
+        }
+    }
+    ofs << (factorCount ? kMagicWithFactors : kMagic) << "\n";
     ofs << "GRAVITY " << GraityAccel << "\n";
 
     // --- Nodes (位置インデックスを ID として書き出す) ---
@@ -244,6 +291,8 @@ void FEModel::Save(const std::string &path)
         ofs << "\n";
     }
 
+    if (factorCount)
+        ofs << "STIFFNESS_FACTORS " << factorCount << "\n" << factorRecords.str();
     ofs << "END\n";
 
     if (!ofs)
@@ -258,7 +307,8 @@ void FEModel::Load(const std::string &path)
 
     std::string magic = ReadToken<std::string>(ifs, "magic");
     const bool legacy_v2 = (magic == kMagicV2);
-    if (magic != kMagic && !legacy_v2)
+    const bool withFactors = magic == kMagicWithFactors;
+    if (magic != kMagic && !legacy_v2 && !withFactors)
         throw std::runtime_error("ModelIO: フォーマット識別子が一致しません: " + magic);
 
     // 既存内容をクリア
@@ -461,5 +511,24 @@ void FEModel::Load(const std::string &path)
     }
     RigidLinkData = std::make_shared<RigidLinks>(links);
 
+    if (withFactors) {
+        ExpectKeyword(ifs, "STIFFNESS_FACTORS");
+        const int count = ReadToken<int>(ifs, "STIFFNESS_FACTORS count");
+        if (count < 0 || count > elem_count) throw std::runtime_error("Invalid stiffness factor count");
+        int previous = -1;
+        for (int i = 0; i < count; ++i) {
+            const int index = ReadToken<int>(ifs, "stiffness factor element index");
+            if (index <= previous || index >= elem_count) throw std::runtime_error("Invalid stiffness factor element index");
+            previous = index;
+            auto& e = *Elements[index];
+            switch (e.Type()) {
+            case ElementType::TriMembrane: ReadFactors(ifs, static_cast<TriPlaneElement&>(e)); break;
+            case ElementType::QuadMembrane: ReadFactors(ifs, static_cast<QuadPlaneElement&>(e)); break;
+            case ElementType::DKT: ReadFactors(ifs, static_cast<TriPlateElement&>(e)); break;
+            case ElementType::DKQ: ReadFactors(ifs, static_cast<QuadPlateElement&>(e)); break;
+            default: throw std::runtime_error("Stiffness factors require a plane or plate element");
+            }
+        }
+    }
     ExpectKeyword(ifs, "END");
 }

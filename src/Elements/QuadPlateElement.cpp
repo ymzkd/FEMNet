@@ -481,13 +481,30 @@ Eigen::MatrixXd QuadPlateElement::BMatrix(double xi, double eta)
 }
 */
 
+void QuadPlateElement::SetStiffnessFactors(const PlateStiffnessFactors& f)
+{
+    const BendingStiffnessFactors bending{f.Mxx, f.Myy, f.Mxy};
+    bending.Validate();
+    plane_element.SetStiffnessFactors({f.Fxx, f.Fyy, f.Fxy});
+    bendingFactors_ = bending;
+}
+
+PlateStiffnessFactors QuadPlateElement::GetStiffnessFactors() const
+{
+    const auto f = plane_element.GetStiffnessFactors();
+    return {f.Fxx, f.Fyy, f.Fxy, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy};
+}
+
 Eigen::Matrix3d QuadPlateElement::DMatrix()
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
         Mat.Poisson, 1, 0,
         0, 0, (1.0 - Mat.Poisson) / 2.0;
-    return Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    Eigen::Matrix3d d = Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    if (!bendingFactors_.IsUnity())
+        return ScaleConstitutive(d, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy);
+    return d;
 }
 
 Eigen::MatrixXd QuadPlateElement::localStiffnessMatrix()
@@ -1022,7 +1039,8 @@ Eigen::MatrixXd QuadPlateElement::StiffnessMatrix()
     Eigen::MatrixXd Kplt = localStiffnessMatrix();
     // std::cout << "K plane: \n" << Kpln << std::endl;
     // std::cout << "K plate: \n" << Kplt << std::endl;
-    double max_diag = std::max(Kpln.diagonal().maxCoeff(), Kplt.diagonal().maxCoeff());
+    // Scale drilling stabilization with the assembled membrane and bending stiffness.
+    const double max_diag = std::max(Kpln.diagonal().maxCoeff(), Kplt.diagonal().maxCoeff());
 
     Eigen::Matrix4d Krotz = Eigen::Matrix4d::Identity() * max_diag / 10000.0;
 

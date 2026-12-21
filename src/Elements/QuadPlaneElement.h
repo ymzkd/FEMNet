@@ -17,6 +17,7 @@ private:
     static constexpr ElementType type = ElementType::QuadMembrane;
     Eigen::Matrix2d JMatrix(double xi, double eta);
     Eigen::MatrixXd BMatrix(double xi, double eta);
+    MembraneStiffnessFactors membraneFactors_;
     Eigen::Matrix3d DMatrix();
     Eigen::MatrixXd localStiffnessMatrix();
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
@@ -28,6 +29,10 @@ public:
     std::vector<Node *> NodesList() override { return std::vector<Node *>{Nodes[0], Nodes[1], Nodes[2], Nodes[3]}; }
     // Plane plane;
     // Thickness thickness;
+
+    // Changes this element; configure before adding it to a model.
+    void SetStiffnessFactors(const MembraneStiffnessFactors& factors);
+    MembraneStiffnessFactors GetStiffnessFactors() const;
 
     QuadPlaneElement() {};
     QuadPlaneElement(Node *n0, Node *n1, Node *n2, Node *n3, double t, Material mat, double beta = 0.0);

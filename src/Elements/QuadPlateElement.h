@@ -28,6 +28,7 @@ private:
     Eigen::MatrixXd HVecs(Eigen::VectorXd shape_funcs);
     Eigen::MatrixXd BMatrix(double xi, double eta);
 
+    BendingStiffnessFactors bendingFactors_;
     Eigen::Matrix3d DMatrix();
     Eigen::MatrixXd localStiffnessMatrix();
 
@@ -49,6 +50,10 @@ public:
     // Plane plane;
     // Thickness thickness;
     QuadPlaneElement plane_element;
+
+    // Changes this element; configure before adding it to a model.
+    void SetStiffnessFactors(const PlateStiffnessFactors& factors);
+    PlateStiffnessFactors GetStiffnessFactors() const;
 
     QuadPlateElement() {};
     QuadPlateElement(Node *n0, Node *n1, Node *n2, Node *n3, double t, Material mat, double beta = 0);

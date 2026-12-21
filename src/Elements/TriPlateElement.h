@@ -17,6 +17,7 @@ private:
 
     Eigen::MatrixXd BMatrix(double L2, double L3);
 
+    BendingStiffnessFactors bendingFactors_;
     Eigen::Matrix3d DMatrix();
 
     Eigen::MatrixXd localStiffnessMatrix();
@@ -32,6 +33,10 @@ public:
     // Thickness thickness;
 
     TriPlaneElement plane_element;
+
+    // Changes this element; configure before adding it to a model.
+    void SetStiffnessFactors(const PlateStiffnessFactors& factors);
+    PlateStiffnessFactors GetStiffnessFactors() const;
 
     TriPlateElement() {};
     TriPlateElement(Node *n0, Node *n1, Node *n2, Thickness t, Material mat, double beta = 0);

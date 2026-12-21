@@ -236,7 +236,7 @@ MembraneStiffnessFactors TriPlaneElement::GetStiffnessFactors() const
     return membraneFactors_;
 }
 
-Eigen::Matrix3d TriPlaneElement::DMatrix(bool unmodified)
+Eigen::Matrix3d TriPlaneElement::DMatrix()
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
@@ -244,15 +244,15 @@ Eigen::Matrix3d TriPlaneElement::DMatrix(bool unmodified)
         0, 0, (1 - Mat.Poisson) / 2;
     Eigen::Matrix3d d = Mat.Young / (1 - Mat.Poisson * Mat.Poisson) * mat;
     const auto& f = membraneFactors_;
-    if (!unmodified && !f.IsUnity())
+    if (!f.IsUnity())
         return ScaleConstitutive(d, f.Fxx, f.Fyy, f.Fxy);
     return d;
 }
 
-Eigen::MatrixXd TriPlaneElement::localStiffnessMatrix(bool unmodified)
+Eigen::MatrixXd TriPlaneElement::localStiffnessMatrix()
 {
     Eigen::MatrixXd BMat = BMatrix();
-    Eigen::MatrixXd DMat = DMatrix(unmodified);
+    Eigen::MatrixXd DMat = DMatrix();
 
     Eigen::MatrixXd K = thickness.plane_thick * Area() * BMat.transpose() * DMat * BMat;
     return K;

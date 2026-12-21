@@ -334,14 +334,14 @@ PlateStiffnessFactors TriPlateElement::GetStiffnessFactors() const
     return {f.Fxx, f.Fyy, f.Fxy, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy};
 }
 
-Eigen::Matrix3d TriPlateElement::DMatrix(bool unmodified)
+Eigen::Matrix3d TriPlateElement::DMatrix()
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
         Mat.Poisson, 1, 0,
         0, 0, (1 - Mat.Poisson) / 2;
     Eigen::Matrix3d d = Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
-    if (!unmodified && !bendingFactors_.IsUnity())
+    if (!bendingFactors_.IsUnity())
         return ScaleConstitutive(d, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy);
     return d;
 }
@@ -364,13 +364,13 @@ Eigen::Matrix3d TriPlateElement::DMatrix(bool unmodified)
 //	return a2 * weight * mat;
 // }
 
-Eigen::MatrixXd TriPlateElement::localStiffnessMatrix(bool unmodified)
+Eigen::MatrixXd TriPlateElement::localStiffnessMatrix()
 {
     double weight = 1.0 / 3.0;
     double xi_list[3]{0.5, 0.5, 0};
     double eta_list[3]{0, 0.5, 0.5};
 
-    Eigen::Matrix3d DMat = DMatrix(unmodified);
+    Eigen::Matrix3d DMat = DMatrix();
     Eigen::MatrixXd mat = Eigen::MatrixXd::Zero(9, 9);
     for (size_t i = 0; i < 3; i++)
     {
@@ -673,14 +673,8 @@ Eigen::MatrixXd TriPlateElement::StiffnessMatrix()
     // Eigen::MatrixXd Kplt = localStiffnessMatrix();
     // std::cout << "K plane: \n" << Kpln << std::endl;
     // std::cout << "K plate: \n" << Kplt << std::endl;
-    // Drilling is numerical stabilization, not a physical stiffness factor.
-    // Reintegrate the unmodified reference only for a modified block.
-    const auto f = plane_element.GetStiffnessFactors();
-    const double refMembrane = !f.IsUnity()
-        ? plane_element.localStiffnessMatrix(true).diagonal().maxCoeff() : Kpln.diagonal().maxCoeff();
-    const double refBending = !bendingFactors_.IsUnity()
-        ? localStiffnessMatrix(true).diagonal().maxCoeff() : Kplt.diagonal().maxCoeff();
-    const double max_diag = std::max(refMembrane, refBending);
+    // Scale drilling stabilization with the assembled membrane and bending stiffness.
+    const double max_diag = std::max(Kpln.diagonal().maxCoeff(), Kplt.diagonal().maxCoeff());
 
     Eigen::Matrix3d Krotz = Eigen::Matrix3d::Identity() * max_diag / 1000;
 

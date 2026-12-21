@@ -66,7 +66,17 @@ template<class T> void patch(T e) {
         near(s.My,D*(.2*.63*1e-5+.81*2e-5),"My");
         near(s.Mxy,G*1000/12.*.16*3e-5,"Mxy");
         near(s.Qx,0,"Qx constant curvature");near(s.Qy,0,"Qy constant curvature");
-        for(int i=5;i<k.rows();i+=6) near(ks(i,i),k(i,i),"unchanged drilling");
+        for (double r : {.25, 1e-6}) {
+            const auto reduced = [&] {
+                auto c = e;
+                c.SetStiffnessFactors({r, r, r, r, r, r});
+                return c.StiffnessMatrix();
+            }();
+            for (int i = 5; i < k.rows(); i += 6) {
+                expect(k(i,i) > 0, "baseline drilling is positive");
+                near(reduced(i,i) / k(i,i), r, "drilling follows uniformly scaled stiffness");
+            }
+        }
         for(double r:{1.,.25}){
             auto g=e.GetStiffnessFactors();g.Fxx=g.Mxx=r;
             auto c=e; c.SetStiffnessFactors(g);
@@ -99,12 +109,40 @@ void solve(double r) {
     FELinearStaticOp op2(reloaded,loads);op2.Compute();near(op2.GetDisplacements()[1].Dx(),1/r,"round-trip loaded response");
     std::cout<<"F=312500 N; Fxx="<<r<<" -> ux="<<u[1].Dx()<<" mm\n";
 }
+void solveMixedDrilling() {
+    constexpr double r = 1e-6; // Intentionally much softer than its neighbor.
+    auto m = std::make_shared<FEModel>();
+    for (double y : {0., 1000.})
+        for (double x : {0., 1000., 2000.})
+            m->Nodes.emplace_back(static_cast<int>(m->Nodes.size()), x, y, 0.);
+    auto& n = m->Nodes;
+    for (auto& node : n) node.Fix.FixAll();
+    for (int i : {1, 2, 4, 5})
+        n[i].Fix.BoundaryTypes[0] = ConstraintType::Free;
+    for (auto& node : n)
+        node.Fix.BoundaryTypes[5] = ConstraintType::Free;
+    Material mat(30000, .2);
+    mat.id = 0;
+    m->Materials.push_back(mat);
+    m->add_element(QuadPlateElement(0, &n[0], &n[1], &n[4], &n[3], 10, mat));
+    QuadPlateElement soft(1, &n[1], &n[2], &n[5], &n[4], 10, mat);
+    soft.SetStiffnessFactors({r, r, r, r, r, r});
+    m->add_element(soft);
+    std::vector<std::shared_ptr<LoadBase>> loads;
+    for (int i : {2, 5}) loads.push_back(std::make_shared<NodeLoad>(i, 156250, 0, 0));
+    FELinearStaticOp op(m, loads);
+    op.Compute();
+    expect(op.Computed(), "mixed stiffness with free drilling solves");
+    const auto u = op.GetDisplacements();
+    for (int i : {1, 4}) near(u[i].Dx(), 1, "mixed interface displacement");
+    for (int i : {2, 5}) near(u[i].Dx(), 1 + 1/r, "mixed loaded edge displacement");
+}
 }
 int main() {
     try {
         Node a(0,0,0,0),b(1,1000,0,0),c(2,1000,1000,0),d(3,0,1000,0);Material m(30000,.2,2.5e-9);
         patch(TriPlaneElement(&a,&b,&c,10,m));patch(QuadPlaneElement(&a,&b,&c,&d,10,m));
         patch(TriPlateElement(&a,&b,&c,10,m));patch(QuadPlateElement(&a,&b,&c,&d,10,m));
-        solve(1);solve(.25);std::cout<<"PASS: stiffness factor tests\n";return 0;
+        solve(1);solve(.25);solveMixedDrilling();std::cout<<"PASS: stiffness factor tests\n";return 0;
     } catch(const std::exception& e) {std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
 }

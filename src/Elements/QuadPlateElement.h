@@ -29,8 +29,8 @@ private:
     Eigen::MatrixXd BMatrix(double xi, double eta);
 
     BendingStiffnessFactors bendingFactors_;
-    Eigen::Matrix3d DMatrix(bool unmodified = false);
-    Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
+    Eigen::Matrix3d DMatrix();
+    Eigen::MatrixXd localStiffnessMatrix();
 
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 

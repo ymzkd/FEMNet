@@ -18,8 +18,8 @@ private:
     Eigen::Matrix2d JMatrix(double xi, double eta);
     Eigen::MatrixXd BMatrix(double xi, double eta);
     MembraneStiffnessFactors membraneFactors_;
-    Eigen::Matrix3d DMatrix(bool unmodified = false);
-    Eigen::MatrixXd localStiffnessMatrix(bool unmodified = false);
+    Eigen::Matrix3d DMatrix();
+    Eigen::MatrixXd localStiffnessMatrix();
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 
     Eigen::MatrixXd trans_matrix();

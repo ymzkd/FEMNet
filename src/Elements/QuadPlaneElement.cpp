@@ -55,7 +55,7 @@ MembraneStiffnessFactors QuadPlaneElement::GetStiffnessFactors() const
     return membraneFactors_;
 }
 
-Eigen::Matrix3d QuadPlaneElement::DMatrix(bool unmodified)
+Eigen::Matrix3d QuadPlaneElement::DMatrix()
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
@@ -63,12 +63,12 @@ Eigen::Matrix3d QuadPlaneElement::DMatrix(bool unmodified)
         0, 0, (1 - Mat.Poisson) / 2.0;
     Eigen::Matrix3d d = Mat.Young / (1.0 - Mat.Poisson * Mat.Poisson) * mat;
     const auto& f = membraneFactors_;
-    if (!unmodified && !f.IsUnity())
+    if (!f.IsUnity())
         return ScaleConstitutive(d, f.Fxx, f.Fyy, f.Fxy);
     return d;
 }
 
-Eigen::MatrixXd QuadPlaneElement::localStiffnessMatrix(bool unmodified)
+Eigen::MatrixXd QuadPlaneElement::localStiffnessMatrix()
 {
     const double intgp = 1.0 / sqrt(3.0);
     Eigen::Vector4d xi_list(-intgp, intgp, intgp, -intgp);
@@ -77,7 +77,7 @@ Eigen::MatrixXd QuadPlaneElement::localStiffnessMatrix(bool unmodified)
     Eigen::MatrixXd K(total_dof_local, total_dof_local);
     K.setZero();
 
-    Eigen::Matrix3d DMat = DMatrix(unmodified);
+    Eigen::Matrix3d DMat = DMatrix();
     for (size_t i = 0; i < node_num; i++)
     {
         double detJ = JMatrix(xi_list(i), eta_list(i)).determinant();

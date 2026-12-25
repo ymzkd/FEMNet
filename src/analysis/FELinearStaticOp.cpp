@@ -128,6 +128,11 @@ std::shared_ptr<FELinearStaticOp> FELinearStaticOp::FromCombination(
 
 BeamStressData FELinearStaticOp::GetBeamStress(int eid, double p)
 {
+    return GetBeamStresses(eid, {p})[0];
+}
+
+std::vector<BeamStressData> FELinearStaticOp::GetBeamStresses(int eid, const std::vector<double>& ps)
+{
     if (!m_computed)
         throw std::runtime_error("FELinearStaticOP: need to call compute()");
 
@@ -138,13 +143,19 @@ BeamStressData FELinearStaticOp::GetBeamStress(int eid, double p)
         // Operatorが所有するこのケースの収束時状態で応力を復元する
         BeamStress b_strs = sde->tangent_stress(
             displace[be->Nodes[0]->id], displace[be->Nodes[1]->id], m_states.Get(eid));
-        BeamStressData strs = b_strs.Interpolate(p);
+        std::vector<BeamStressData> strs;
+        strs.reserve(ps.size());
+        for (double p : ps)
+            strs.push_back(b_strs.Interpolate(p));
         return strs;
     }
 
     // BeamElement* elm = GetBeamElement(eid);
     BeamStress b_strs = be->stress(displace[be->Nodes[0]->id], displace[be->Nodes[1]->id]);
-    BeamStressData strs = b_strs.Interpolate(p);
+    std::vector<BeamStressData> strs;
+    strs.reserve(ps.size());
+    for (double p : ps)
+        strs.push_back(b_strs.Interpolate(p));
 
     // Add beam stresses due to beam loads
     BeamElement *beamElement = dynamic_cast<BeamElement *>(be);
@@ -156,7 +167,8 @@ BeamStressData FELinearStaticOp::GetBeamStress(int eid, double p)
             if (auto inertial = std::dynamic_pointer_cast<InertialForce>(l))
             {
                 for (const auto &bl : inertial->ToBeamLoads(beamElement))
-                    strs += bl->GetBeamStress(p);
+                    for (size_t i = 0; i < ps.size(); i++)
+                        strs[i] += bl->GetBeamStress(ps[i]);
                 continue;
             }
 
@@ -166,13 +178,8 @@ BeamStressData FELinearStaticOp::GetBeamStress(int eid, double p)
                 continue;
             if (bpl->element->id != beamElement->id)
                 continue;
-            BeamStressData bsd = bpl->GetBeamStress(p);
-            strs.Nx += bsd.Nx;
-            strs.My += bsd.My;
-            strs.Mz += bsd.Mz;
-            strs.Mx += bsd.Mx;
-            strs.Qy += bsd.Qy;
-            strs.Qz += bsd.Qz;
+            for (size_t i = 0; i < ps.size(); i++)
+                strs[i] += bpl->GetBeamStress(ps[i]);
         }
     }
     return strs;
@@ -280,25 +287,41 @@ std::vector<NodeLoad> FELinearStaticOp::GetReactForces()
 
 BeamStressData LinearStaticCombinationOperator::GetBeamStress(int eid, double p)
 {
-    BeamStressData data;
+    return GetBeamStresses(eid, {p})[0];
+}
+
+std::vector<BeamStressData> LinearStaticCombinationOperator::GetBeamStresses(int eid, const std::vector<double>& ps)
+{
+    std::vector<BeamStressData> data(ps.size());
     for (LinearStaticDeformFactor op : this->cases)
     {
         if (!op.op->Computed())
             throw std::runtime_error("FELinearStaticOP: need to call compute()");
 
-        data += op.factor * op.op->GetBeamStress(eid, p);
+        std::vector<BeamStressData> s = op.op->GetBeamStresses(eid, ps);
+        for (size_t i = 0; i < ps.size(); i++)
+            data[i] += op.factor * s[i];
     }
     return data;
 }
 
 std::vector<BeamStressData> LinearStaticCombinationOperator::GetBeamStressComponents(int eid, double p)
 {
-    std::vector<BeamStressData> results;
+    return GetBeamStressesComponents(eid, {p})[0];
+}
+
+std::vector<std::vector<BeamStressData>> LinearStaticCombinationOperator::GetBeamStressesComponents(
+    int eid, const std::vector<double>& ps)
+{
+    std::vector<std::vector<BeamStressData>> results(ps.size());
     for (auto &c : cases)
     {
-        BeamStressData s = c.op->GetBeamStress(eid, p);
-        s *= c.factor; // 係数を適用
-        results.push_back(s);
+        std::vector<BeamStressData> s = c.op->GetBeamStresses(eid, ps);
+        for (size_t i = 0; i < ps.size(); i++)
+        {
+            s[i] *= c.factor; // 係数を適用
+            results[i].push_back(s[i]);
+        }
     }
     return results;
 }

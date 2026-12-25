@@ -51,6 +51,9 @@ public:
 
     BeamStressData GetBeamStress(int eid, double p) override;
 
+    // 荷重の走査を点ごとに繰り返さず、1回で全点の応力を求める
+    std::vector<BeamStressData> GetBeamStresses(int eid, const std::vector<double>& ps) override;
+
     /// <summary>
     /// Obtain stress data for plate elements
     /// </summary>
@@ -102,8 +105,13 @@ public:
     // FEDeformCase を介して継承されました
     BeamStressData GetBeamStress(int eid, double p) override;
 
+    std::vector<BeamStressData> GetBeamStresses(int eid, const std::vector<double>& ps) override;
+
     // 各LinearStaticDeformFactorのインデックスに対応する応力を返す
     std::vector<BeamStressData> GetBeamStressComponents(int eid, double p);
+
+    // GetBeamStressComponents の複数点版。戻り値は [点(psの並び)][LinearStaticDeformFactorのインデックス]
+    std::vector<std::vector<BeamStressData>> GetBeamStressesComponents(int eid, const std::vector<double>& ps);
 
     PlateStressData GetPlateStressData(int eid, double xi, double eta) override;
 

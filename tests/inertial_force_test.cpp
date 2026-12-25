@@ -6,6 +6,7 @@
 //   3) 両端固定の梁: 軸力・せん断力・モーメント・たわみ・反力の閉形式解(局所 x・y・z の各成分)
 //   4) 材端ばね・剛域のある梁: 閉形式解
 //   5) 荷重組み合わせ(FromCombination)で係数倍した慣性力の応力が係数倍になる
+//   6) 複数点の応力をまとめて求める GetBeamStresses / GetBeamStressesComponents が、1点ずつ求めた値と一致する
 // 引数に出力ファイルを与えると、実装変更の前後で比較するための節点変位・反力・部材応力を書き出す
 #include <algorithm>
 #include <cmath>
@@ -593,6 +594,56 @@ void TestCombination()
 }
 
 // ---------------------------------------------------------------------------
+// 6) 複数点の応力の一括取得: 点の並び・ケースの並びを保ち、1点ずつ求めた値とビット単位で一致する
+bool Same(const BeamStressData &a, const BeamStressData &b)
+{
+    return a.Nx == b.Nx && a.Qy == b.Qy && a.Qz == b.Qz && a.Mx == b.Mx && a.My == b.My && a.Mz == b.Mz;
+}
+
+void TestStressList()
+{
+    std::cout << "[6] 複数点の応力の一括取得" << std::endl;
+    auto m = BuildFrame(true);
+    m->add_element(TensionTrussElement(14, &m->Nodes[1], &m->Nodes[4], &m->Sections[2], m->Materials[0]));
+    auto c1 = std::make_shared<FELinearStaticOp>(m, Loads{Inertial(Accel3)});
+    auto c2 = std::make_shared<FELinearStaticOp>(m, EquivalentLoads(*m, Accels[0]));
+    c1->Compute();
+    c2->Compute();
+    const double f1 = 1.3, f2 = -0.7;
+    LinearStaticCombinationOperator comb(m, {LinearStaticDeformFactor(c1, f1), LinearStaticDeformFactor(c2, f2)});
+
+    const std::vector<double> ps{1.0, 0.0, 0.5, 0.03, 0.5}; // 並び順どおりに返ること(昇順でない・重複あり)
+    std::vector<int> eids(std::begin(FrameBeamIds), std::end(FrameBeamIds));
+    eids.push_back(12); // トラス
+    eids.push_back(14); // 引張専用トラス
+
+    bool single = true, combined = true, comps = true;
+    for (int eid : eids)
+    {
+        std::vector<BeamStressData> s1 = c1->GetBeamStresses(eid, ps), s2 = c2->GetBeamStresses(eid, ps);
+        std::vector<BeamStressData> sc = comb.GetBeamStresses(eid, ps);
+        std::vector<std::vector<BeamStressData>> cc = comb.GetBeamStressesComponents(eid, ps);
+        single = single && s1.size() == ps.size() && s2.size() == ps.size();
+        combined = combined && sc.size() == ps.size();
+        comps = comps && cc.size() == ps.size();
+        for (size_t i = 0; single && combined && comps && i < ps.size(); i++)
+        {
+            const BeamStressData p1 = c1->GetBeamStress(eid, ps[i]), p2 = c2->GetBeamStress(eid, ps[i]);
+            single = Same(s1[i], p1) && Same(s2[i], p2);
+            BeamStressData sum;
+            sum += f1 * p1;
+            sum += f2 * p2;
+            combined = Same(sc[i], sum) && Same(comb.GetBeamStress(eid, ps[i]), sum);
+            comps = cc[i].size() == 2 && Same(cc[i][0], f1 * p1) && Same(cc[i][1], f2 * p2);
+        }
+    }
+    Check(single, "単一ケース: 1点ずつの値と一致");
+    Check(combined, "荷重組み合わせ: 各ケースの値 × 係数の和と一致");
+    Check(comps, "荷重組み合わせの成分: [点][ケース] の並びで各ケースの値 × 係数と一致");
+    Check(c1->GetBeamStresses(0, {}).empty() && comb.GetBeamStresses(0, {}).empty(), "点が無ければ空");
+}
+
+// ---------------------------------------------------------------------------
 // 実装変更の前後で比較するための値を書き出す
 void Dump(const std::string &path)
 {
@@ -656,6 +707,7 @@ int main(int argc, char **argv)
     TestFixedBeamClosedForm();
     TestComplexBeamClosedForm();
     TestCombination();
+    TestStressList();
 
     if (argc > 1)
     {

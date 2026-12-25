@@ -18,6 +18,18 @@ public:
     FEDeformOperator(std::shared_ptr<FEModel> model) : model(model) {};
 
     virtual BeamStressData GetBeamStress(int eid, double p) = 0;
+
+    // 1つの梁要素の複数点(ps: 材長に対する位置 0～1)の応力をまとめて返す。戻り値は ps と同じ並び。
+    // 既定の実装は GetBeamStress を点ごとに呼ぶ
+    virtual std::vector<BeamStressData> GetBeamStresses(int eid, const std::vector<double>& ps)
+    {
+        std::vector<BeamStressData> results;
+        results.reserve(ps.size());
+        for (double p : ps)
+            results.push_back(GetBeamStress(eid, p));
+        return results;
+    };
+
     virtual PlateStressData GetPlateStressData(int eid, double xi, double eta) = 0;
     virtual Displacement GetBeamDisplace(int eid, double p) = 0;
 

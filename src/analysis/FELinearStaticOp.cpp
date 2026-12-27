@@ -1,11 +1,85 @@
 #include "FELinearStaticOp.h"
 #include "ReducedSystem.h"
 
+namespace
+{
+// 全体剛性行列を縮約して分解し、分解済みのソルバーを返す。
+// mij: 縮約空間×固定ブロック(反力計算用)
+std::unique_ptr<ISparseSolver> Factorize(const Eigen::SparseMatrix<double> &full_stiffmat,
+                                         const ReducedSystem &rs, FEModel &model,
+                                         Eigen::SparseMatrix<double> &mij)
+{
+    Eigen::SparseMatrix<double> mii;
+    rs.Reduce(full_stiffmat, mii, &mij);
+
+    // MKL Pardisoは剛性が全く付かない自由度(構造的にゼロの行)を含む行列を渡すと
+    // 戻り値を返さずにアクセス違反で落ちるため、分解前に対角を検査する。
+    // (トラスのみが接続する節点の回転、どの要素にも接続していない節点など)
+    Eigen::VectorXd kdiag = mii.diagonal();
+    for (Eigen::Index i = 0; i < kdiag.size(); i++)
+    {
+        if (kdiag(i) > 0.0)
+            continue;
+        throw std::runtime_error(
+            "FELinearStaticOp::Compute: DOF(s) with no stiffness (" + DescribeReducedDOF(rs, (int)i, model) +
+            "). Check its supports and connected elements.");
+    }
+
+    // 分解に失敗した状態でsolve()を呼ぶと不正メモリアクセスでプロセスごと
+    // 落ちるため、必ず成否を確認してから解く。
+    auto solver = createSolver();
+    if (!solver->compute(mii))
+        throw std::runtime_error(
+            "FELinearStaticOp::Compute: stiffness factorization failed (singular or not positive definite).");
+    return solver;
+}
+} // namespace
+
+void FELinearStaticOp::Compute()
+{
+    SolveAll({this});
+}
+
+void FELinearStaticOp::ComputeAll(const std::vector<std::shared_ptr<FELinearStaticOp>> &ops)
+{
+    std::vector<FELinearStaticOp *> targets;
+    for (const auto &op : ops)
+    {
+        if (op == nullptr)
+            throw std::invalid_argument("ComputeAll: operator is null");
+        if (op->model != ops[0]->model)
+            throw std::invalid_argument("ComputeAll: all operators must share the same model");
+        targets.push_back(op.get());
+    }
+    if (!targets.empty())
+        SolveAll(targets);
+}
+
+// 剛性行列は荷重によらず、どのケースも全要素が規定剛性で機能する状態から始まるので、
+// 最初の組立・縮約・分解を全ケースで共有する。
+void FELinearStaticOp::SolveAll(const std::vector<FELinearStaticOp *> &ops)
+{
+    FEModel &m = *ops[0]->model;
+    const ElementStates initial_states;
+    const Eigen::SparseMatrix<double> full_stiffmat = m.AssembleStiffnessMatrix(&initial_states);
+
+    // 自由度の分類は剛性行列を用いるため、組立後に構築する
+    const ReducedSystem rs(m, full_stiffmat);
+
+    Eigen::SparseMatrix<double> mij;
+    const std::unique_ptr<ISparseSolver> solver = Factorize(full_stiffmat, rs, m, mij);
+
+    for (FELinearStaticOp *op : ops)
+        op->Solve(rs, *solver, mij);
+}
+
 // 状態依存要素(引張専用トラス等)を考慮した反復解法による線形静的解析。
 // 要素状態はOperator(m_states)が所有し、剛性組立時にFEModelへ明示的に渡す。
+// 1回目の反復は渡された分解を使い、要素の状態が変わったときだけ剛性を組み直して分解する。
 // 収束時は Iterations に反復回数が入り Converged=true、
 // 最大反復数に達した場合は Converged=false となる。
-void FELinearStaticOp::Compute()
+void FELinearStaticOp::Solve(const ReducedSystem &rs, ISparseSolver &initial_solver,
+                             const Eigen::SparseMatrix<double> &initial_mij)
 {
     const int max_iter = 100;
     FEModel &m = *model;
@@ -18,49 +92,28 @@ void FELinearStaticOp::Compute()
     // 状態依存要素の状態を初期化 (規定剛性で機能する状態へ)
     m_states.Clear();
 
-    Eigen::SparseMatrix<double> full_stiffmat = m.AssembleStiffnessMatrix(&m_states);
-
-    // 自由度の分類は剛性行列を用いるため、組立後に構築する
-    ReducedSystem rs(m, full_stiffmat);
+    // この反復で使う分解。2回目以降は、このケースの状態で組み直したもの(updated_*)に替わる
+    ISparseSolver *solver = &initial_solver;
+    const Eigen::SparseMatrix<double> *mij = &initial_mij;
+    Eigen::SparseMatrix<double> updated_stiffmat, updated_mij;
+    std::unique_ptr<ISparseSolver> updated_solver;
 
     int iter_result = -max_iter;
     for (int iter = 0; iter < max_iter; iter++)
     {
-        // 縮約系の構築
-        Eigen::SparseMatrix<double> mii, mij;
-        rs.Reduce(full_stiffmat, mii, &mij);
+        if (iter > 0)
+        {
+            updated_solver = Factorize(updated_stiffmat, rs, m, updated_mij);
+            solver = updated_solver.get();
+            mij = &updated_mij;
+        }
 
         Eigen::VectorXd f_input, f_fix;
         rs.ReduceVector(residual_vec, f_input, f_fix);
 
         // Solve
-        // MKL Pardisoは剛性が全く付かない自由度(構造的にゼロの行)を含む行列を渡すと
-        // 戻り値を返さずにアクセス違反で落ちるため、分解前に対角を検査する。
-        // (トラスのみが接続する節点の回転、どの要素にも接続していない節点など)
-        Eigen::VectorXd kdiag = mii.diagonal();
-        for (Eigen::Index i = 0; i < kdiag.size(); i++)
-        {
-            if (kdiag(i) > 0.0)
-                continue;
-            throw std::runtime_error(
-                "FELinearStaticOp::Compute: the stiffness matrix has DOF(s) with no stiffness ("
-                + DescribeReducedDOF(rs, (int)i, *model) +
-                "). The model is unstable: the DOF is not supported and no element (or spring) "
-                "gives it stiffness. Typical causes are a node not attached to any element, "
-                "a translational DOF with no element in that direction, or a support spring "
-                "with a zero spring constant.");
-        }
-
-        // 分解に失敗した状態でsolve()を呼ぶと不正メモリアクセスでプロセスごと
-        // 落ちるため、必ず成否を確認してから解く。
-        auto solver_static = createSolver();
-        if (!solver_static->compute(mii))
-            throw std::runtime_error(
-                "FELinearStaticOp::Compute: stiffness factorization failed. "
-                "The reduced stiffness matrix is singular or not positive definite "
-                "(reduced DOF = " + std::to_string(mii.rows()) + ").");
-        Eigen::VectorXd d_result = solver_static->solve(f_input);
-        Eigen::VectorXd r_fix = mij.transpose() * d_result - f_fix;
+        Eigen::VectorXd d_result = solver->solve(f_input);
+        Eigen::VectorXd r_fix = mij->transpose() * d_result - f_fix;
 
         // 変形データ整理
         disp_vec += rs.ExpandVector(d_result, full_size);
@@ -102,8 +155,8 @@ void FELinearStaticOp::Compute()
             iter_result = iter + 1; // 収束判定: 状態変化なしなら終了
             break;
         }
-        full_stiffmat = m.AssembleStiffnessMatrix(&m_states); // 状態変化あり: 剛性行列を再構築
-        residual_vec = force_vec - full_stiffmat.selfadjointView<Eigen::Upper>() * disp_vec; // 内力を再計算
+        updated_stiffmat = m.AssembleStiffnessMatrix(&m_states); // 状態変化あり: 剛性行列を再構築
+        residual_vec = force_vec - updated_stiffmat.selfadjointView<Eigen::Upper>() * disp_vec; // 内力を再計算
     }
 
     Converged = iter_result > 0;

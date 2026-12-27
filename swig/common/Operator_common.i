@@ -58,6 +58,8 @@ namespace std {
     %template(VectorDASampler) std::vector<std::shared_ptr<DASampler>>;
     %template(VectorDARecorder) std::vector<std::shared_ptr<DARecorder>>;
     %template(VectorDynamicLoad) std::vector<std::shared_ptr<DynamicLoad>>;
+    // FELinearStaticOp::ComputeAll() の引数
+    %template(VectorFELinearStaticOp) std::vector<std::shared_ptr<FELinearStaticOp>>;
     %template(LinearStaticDeformFactorVector) std::vector<LinearStaticDeformFactor>;
 }
 

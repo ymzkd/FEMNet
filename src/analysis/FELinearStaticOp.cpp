@@ -161,7 +161,34 @@ void FELinearStaticOp::Solve(const ReducedSystem &rs, ISparseSolver &initial_sol
 
     Converged = iter_result > 0;
     Iterations = iter_result > 0 ? iter_result : -iter_result;
+    IndexBeamLoads();
     m_computed = true;
+}
+
+void FELinearStaticOp::IndexBeamLoads()
+{
+    m_beam_loads.clear();
+    m_inertial_loads.clear();
+    for (const auto &l : loads)
+    {
+        if (auto inertial = std::dynamic_pointer_cast<InertialForce>(l))
+            m_inertial_loads.push_back(inertial);
+        else if (auto bl = std::dynamic_pointer_cast<BeamLoadBase>(l))
+            m_beam_loads[bl->element->id].push_back(bl);
+    }
+}
+
+template <class F>
+void FELinearStaticOp::ForEachBeamLoad(BeamElement *beam, F &&f) const
+{
+    auto it = m_beam_loads.find(beam->id);
+    if (it != m_beam_loads.end())
+        for (const auto &bl : it->second)
+            f(*bl);
+
+    for (const auto &inertial : m_inertial_loads)
+        for (const auto &bl : inertial->ToBeamLoads(beam))
+            f(*bl);
 }
 
 std::shared_ptr<FELinearStaticOp> FELinearStaticOp::FromCombination(
@@ -214,26 +241,10 @@ std::vector<BeamStressData> FELinearStaticOp::GetBeamStresses(int eid, const std
     BeamElement *beamElement = dynamic_cast<BeamElement *>(be);
     if (beamElement != nullptr)
     {
-        for (const auto &l : loads)
-        {
-            // 慣性力は、この要素の等分布の部材荷重として足す
-            if (auto inertial = std::dynamic_pointer_cast<InertialForce>(l))
-            {
-                for (const auto &bl : inertial->ToBeamLoads(beamElement))
-                    for (size_t i = 0; i < ps.size(); i++)
-                        strs[i] += bl->GetBeamStress(ps[i]);
-                continue;
-            }
-
-            // BeamLoadBase* bpl = dynamic_cast<BeamLoadBase*>(l);
-            std::shared_ptr<BeamLoadBase> bpl = std::dynamic_pointer_cast<BeamLoadBase>(l);
-            if (bpl == NULL)
-                continue;
-            if (bpl->element->id != beamElement->id)
-                continue;
+        ForEachBeamLoad(beamElement, [&](BeamLoadBase &bl) {
             for (size_t i = 0; i < ps.size(); i++)
-                strs[i] += bpl->GetBeamStress(ps[i]);
-        }
+                strs[i] += bl.GetBeamStress(ps[i]);
+        });
     }
     return strs;
 }
@@ -288,37 +299,11 @@ Displacement FELinearStaticOp::GetBeamDisplace(int eid, double p)
     Displacement disp = elm->DisplaceAt(
         displace[elm->Nodes[0]->id], displace[elm->Nodes[1]->id], p);
 
-    // BeamStressData strs = b_strs.Interpolate(p);
-    for (const auto &l : loads)
-    {
-        // 慣性力は、この要素の等分布の部材荷重として足す(軸方向は部材荷重と同じく未対応)
-        if (auto inertial = std::dynamic_pointer_cast<InertialForce>(l))
-        {
-            for (const auto &bl : inertial->ToBeamLoads(elm))
-                if (bl->axis != BeamLoadAxis::XAxis)
-                    disp += bl->GetDisplacement(p);
-            continue;
-        }
-
-        std::shared_ptr<BeamLoadBase> bpl = std::dynamic_pointer_cast<BeamLoadBase>(l);
-        if (bpl == NULL)
-            continue;
-        if (bpl->element->id != elm->id)
-            continue;
-
-        // Not Implemented
-        if (bpl->axis == BeamLoadAxis::XAxis)
-            continue;
-
-        Displacement disp_i = bpl->GetDisplacement(p);
-        disp = Displacement(
-            disp.Dx() + disp_i.Dx(),
-            disp.Dy() + disp_i.Dy(),
-            disp.Dz() + disp_i.Dz(),
-            disp.Rx() + disp_i.Rx(),
-            disp.Ry() + disp_i.Ry(),
-            disp.Rz() + disp_i.Rz());
-    }
+    ForEachBeamLoad(elm, [&](BeamLoadBase &bl) {
+        // 軸方向の荷重による部材内の変位は未対応
+        if (bl.axis != BeamLoadAxis::XAxis)
+            disp += bl.GetDisplacement(p);
+    });
     return disp;
 }
 

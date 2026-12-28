@@ -4,6 +4,7 @@
 #include "FEAnalysis.h"
 
 struct LinearStaticDeformFactor;
+class ReducedSystem;
 
 // Static Solver Package
 class FELinearStaticOp : public FEDeformOperator
@@ -15,6 +16,13 @@ private:
     // Operatorが唯一の保存場所として所有する。Compute()の反復で更新され、
     // 別ケースの解析後もこのケースの応力を正しく復元できる。
     ElementStates m_states;
+
+    // Compute() と ComputeAll() の共通処理。ops は同じモデルを参照し、空でないこと
+    static void SolveAll(const std::vector<FELinearStaticOp *> &ops);
+
+    // このケースを解く。initial_solver / initial_mij は全要素が機能する状態の剛性の分解
+    void Solve(const ReducedSystem &rs, ISparseSolver &initial_solver,
+               const Eigen::SparseMatrix<double> &initial_mij);
 
 public:
     std::vector<std::shared_ptr<LoadBase>> loads;
@@ -45,6 +53,11 @@ public:
     // 状態依存要素の反復解法による線形静的解析。
     // 要素状態(m_states)はOperatorが所有し、組立時にFEModelへ明示的に渡す。
     void Compute();
+
+    // 同じモデルの複数の荷重ケースをまとめて解く。結果は各ケースで Compute() を呼んだ場合と同じ。
+    // 剛性行列の組立と分解を全ケースで1回にする(状態依存要素の状態が変わったケースの
+    // 2回目以降の反復だけは、ケースごとに組み直す)。計算済みのケースも解き直す
+    static void ComputeAll(const std::vector<std::shared_ptr<FELinearStaticOp>> &ops);
 
     // 状態依存要素の収束時状態を返す(未登録・非状態依存要素はtrue)
     bool GetElementState(int eid) const { return m_states.Get(eid); }

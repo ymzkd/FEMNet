@@ -212,6 +212,17 @@ set(FEMNET_SOURCES
     src/analysis/ResponseSpectrumMethod.cpp
 )
 
+# === Experimental: shape sensitivity ===
+option(FEMNET_EXPERIMENTAL_SENSITIVITY "Build the experimental shape sensitivity analysis" OFF)
+if(FEMNET_EXPERIMENTAL_SENSITIVITY)
+    list(APPEND FEMNET_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/src/sensitivity)
+    list(APPEND FEMNET_SOURCES
+        src/sensitivity/TriPlateSensitivity.cpp
+        src/sensitivity/QuadPlateSensitivity.cpp
+        src/sensitivity/ShapeSensitivity.cpp
+    )
+endif()
+
 # === C# Library ===
 if(BUILD_CSHARP)
     # Set .Net project directory
@@ -394,4 +405,16 @@ add_executable(rewind_test
 target_include_directories(rewind_test PUBLIC ${FEMNET_INCLUDE_DIRS})
 configure_mkl_target(rewind_test)
 configure_cuda_target(rewind_test)
+
+# === Shape sensitivity test (experimental) ===
+if(FEMNET_EXPERIMENTAL_SENSITIVITY)
+    add_executable(shape_sensitivity_test
+        tests/shape_sensitivity_test.cpp
+        ${FEMNET_SOURCES}
+        $<$<BOOL:${CUDA_FOUND}>:${CUDA_SOLVER_SOURCES}>
+    )
+    target_include_directories(shape_sensitivity_test PUBLIC ${FEMNET_INCLUDE_DIRS})
+    configure_mkl_target(shape_sensitivity_test)
+    configure_cuda_target(shape_sensitivity_test)
+endif()
 

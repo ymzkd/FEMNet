@@ -859,14 +859,14 @@ Eigen::MatrixXd QuadPlateElement::NodeConsistentMass()
         {
             double detJ = JMatrix(intg_params(ix), intg_params(iy)).determinant();
 
-            // ui, vi, wi...
+            // 並進: ρt∫N^T*N dA (ui, vi, wi...)
             Eigen::Vector4d spf = ShapeFunction4(intg_params(ix), intg_params(iy));
             Eigen::MatrixXd shape_mat = Eigen::MatrixXd::Zero(3, 12);
             shape_mat << spf(0), 0, 0, spf(1), 0, 0, spf(2), 0, 0, spf(3), 0, 0,
                 0, spf(0), 0, 0, spf(1), 0, 0, spf(2), 0, 0, spf(3), 0,
                 0, 0, spf(0), 0, 0, spf(1), 0, 0, spf(2), 0, 0, spf(3);
 
-            // wi, theta_xi, theta_yi...
+            // 回転慣性: ρt^3/12∫H^T*H dA (wi, theta_xi, theta_yi...)
             Eigen::MatrixXd H_mat = HVecs(ShapeFunctionSerendipity8(intg_params(ix), intg_params(iy)));
             Eigen::Matrix<double, 12, 12> MassComp;
             MassComp = shape_mat.transpose() * shape_mat;
@@ -877,7 +877,7 @@ Eigen::MatrixXd QuadPlateElement::NodeConsistentMass()
             MassComp = H_mat.transpose() * H_mat;
             for (size_t j = 0; j < 12; j++)
                 for (size_t k = 0; k < 12; k++)
-                    M(HVecs_indices[j], HVecs_indices[k]) += MassComp(j, k) * intg_weights(ix) * intg_weights(iy) * detJ * Mat.dense * t3;
+                    M(HVecs_indices[j], HVecs_indices[k]) += MassComp(j, k) * intg_weights(ix) * intg_weights(iy) * detJ * Mat.dense * t3 / 12.0;
         }
     }
 

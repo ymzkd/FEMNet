@@ -4,6 +4,7 @@
 //   2) 鉛直な壁柱: 自重で横に動かず、面内座屈荷重がオイラー荷重に収束する
 //   3) 要素剛性の節点力: 反った要素でも合力と、要素の法線まわりのモーメントがつり合う
 //   4) 要素座標軸の回転角 Beta を変えても、等方性材料の要素剛性は変わらない
+//   5) 整合質量: 平らな要素を面内の軸まわりに剛体回転させたときの慣性モーメントが閉形式と一致する
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -126,6 +127,23 @@ void TestStiffnessBeta(const Quad &p, const std::string &name)
     }
 }
 
+// 1x1 の平らな要素(xz 面内)を、原点を通る x 軸まわりに回転させる。
+// 慣性モーメント = 並進 ρt∫z²dA + 回転慣性 ρt³/12・A = ρt/3 + ρt³/12
+void TestConsistentMass(const Quad &flat)
+{
+    const double t = 0.5, rho = 10.0;
+    std::vector<Node> n = MakeNodes(flat);
+    QuadPlateElement el(&n[0], &n[1], &n[2], &n[3], t, Material(1e7, 0.3, rho));
+    Eigen::VectorXd u(24);
+    for (int i = 0; i < 4; i++)
+    {
+        u.segment<3>(6 * i) = Vec3::UnitX().cross(flat[i]);
+        u.segment<3>(6 * i + 3) = Vec3::UnitX();
+    }
+    const double expected = rho * t / 3 + rho * t * t * t / 12;
+    CheckError(std::abs(u.dot(el.NodeConsistentMass() * u) / expected - 1), 1e-12, "平ら 面内軸まわりの慣性モーメント");
+}
+
 // xz 面内の片持ちの壁柱(高さ10, 幅1, 厚さ0.1, 下端固定, 面外は拘束)。幅を n 分割する
 void TestWallColumn(int n, double tol)
 {
@@ -200,6 +218,9 @@ int main()
     TestStiffnessBeta(flat, "平ら");
     TestStiffnessBeta(warped, "反り");
     TestStiffnessBeta(warped_tilted, "反り(傾斜)");
+
+    std::cout << "5) 整合質量" << std::endl;
+    TestConsistentMass(flat);
 
     std::cout << (g_failed == 0 ? "RESULT: PASS (all checks)" : "RESULT: FAIL (" + std::to_string(g_failed) + ")") << std::endl;
     return g_failed == 0 ? 0 : 1;

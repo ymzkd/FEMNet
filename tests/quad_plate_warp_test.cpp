@@ -3,6 +3,7 @@
 //      (平らな要素・反った要素、節点の始点の違い)
 //   2) 鉛直な壁柱: 自重で横に動かず、面内座屈荷重がオイラー荷重に収束する
 //   3) 要素剛性の節点力: 反った要素でも合力と、要素の法線まわりのモーメントがつり合う
+//   4) 要素座標軸の回転角 Beta を変えても、等方性材料の要素剛性は変わらない
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -106,6 +107,25 @@ void TestStiffnessEquilibrium(const Quad &p, const std::string &name)
     CheckError(errM / k, 1e-12, name + " 法線まわりのモーメント");
 }
 
+// Beta を変えたときの要素剛性の比較。仮想ばねの大きさは Beta でわずかに変わるので、
+// 法線まわりの回転を除いて比較する。
+void TestStiffnessBeta(const Quad &p, const std::string &name)
+{
+    std::vector<Node> n = MakeNodes(p);
+    const Material mat(1e7, 0.3, 1.0);
+    const Vec3 ez = Normal(p);
+    Eigen::MatrixXd P = Eigen::MatrixXd::Identity(24, 24);
+    for (int i = 0; i < 4; i++)
+        P.block<3, 3>(6 * i + 3, 6 * i + 3) -= ez * ez.transpose();
+    const Eigen::MatrixXd K0 = P * QuadPlateElement(&n[0], &n[1], &n[2], &n[3], 0.1, mat, 0).StiffnessMatrix() * P;
+    for (int deg : {30, 45, 90, 135, 180, 270, -90})
+    {
+        const double beta = deg * std::acos(-1.0) / 180;
+        const Eigen::MatrixXd K = P * QuadPlateElement(&n[0], &n[1], &n[2], &n[3], 0.1, mat, beta).StiffnessMatrix() * P;
+        CheckError((K - K0).cwiseAbs().maxCoeff() / K0.cwiseAbs().maxCoeff(), 1e-12, name + " Beta=" + std::to_string(deg));
+    }
+}
+
 // xz 面内の片持ちの壁柱(高さ10, 幅1, 厚さ0.1, 下端固定, 面外は拘束)。幅を n 分割する
 void TestWallColumn(int n, double tol)
 {
@@ -175,6 +195,11 @@ int main()
     TestStiffnessEquilibrium(flat, "平ら");
     TestStiffnessEquilibrium(warped, "反り");
     TestStiffnessEquilibrium(warped_tilted, "反り(傾斜)");
+
+    std::cout << "4) Beta による要素剛性の不変性" << std::endl;
+    TestStiffnessBeta(flat, "平ら");
+    TestStiffnessBeta(warped, "反り");
+    TestStiffnessBeta(warped_tilted, "反り(傾斜)");
 
     std::cout << (g_failed == 0 ? "RESULT: PASS (all checks)" : "RESULT: FAIL (" + std::to_string(g_failed) + ")") << std::endl;
     return g_failed == 0 ? 0 : 1;

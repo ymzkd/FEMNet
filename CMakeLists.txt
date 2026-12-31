@@ -375,6 +375,16 @@ target_include_directories(inertial_force_test PUBLIC ${FEMNET_INCLUDE_DIRS})
 configure_mkl_target(inertial_force_test)
 configure_cuda_target(inertial_force_test)
 
+# === QuadPlateElement warp correction test ===
+add_executable(quad_plate_warp_test
+    tests/quad_plate_warp_test.cpp
+    ${FEMNET_SOURCES}
+    $<$<BOOL:${CUDA_FOUND}>:${CUDA_SOLVER_SOURCES}>
+)
+target_include_directories(quad_plate_warp_test PUBLIC ${FEMNET_INCLUDE_DIRS})
+configure_mkl_target(quad_plate_warp_test)
+configure_cuda_target(quad_plate_warp_test)
+
 # === FELinearStaticOp::ComputeAll test ===
 add_executable(static_compute_all_test
     tests/static_compute_all_test.cpp

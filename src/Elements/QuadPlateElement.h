@@ -33,7 +33,11 @@ private:
 
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 
+    // 座標軸の回転だけの変換(全体座標 → 要素座標)。慣性力・幾何剛性に使う
     LocalMatrixd trans_matrix();
+    // 座標軸の回転 + 反り補正。つり合った力である要素剛性の節点力だけに使う
+    // (慣性力や幾何剛性に使うと、本来の面内モーメントまで補正してしまう)
+    LocalMatrixd warped_trans_matrix();
 
     // NASTRAN/MacNeal方式の反り補正（力の釣り合い=偶力から構成）
     Eigen::MatrixXd WarpCorrectMatrix1a();

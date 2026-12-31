@@ -591,11 +591,15 @@ QuadPlateElement::trans_matrix()
     for (int i = 0; i < numBlocks; ++i)
         matrix.block(i * tr0.rows(), i * tr0.cols(), tr0.rows(), tr0.cols()) = tr0;
 
-    // 反り補正（Q4-1）: WC1b(力補正) + WC2(法線モーメント補正)
-    matrix = WarpCorrectMatrix1b().transpose() * matrix;
-    matrix = WarpCorrectMatrix2().transpose() * matrix;
-
     return matrix;
+}
+
+QuadPlateElement::LocalMatrixd
+QuadPlateElement::warped_trans_matrix()
+{
+    // 節点力 f = T0^T * T1 * T2 * fp に対応する変位の変換 up = T2^T * T1^T * T0 * u
+    // (T0: 座標軸の回転, T1: WC1b(力補正), T2: WC2(法線モーメント補正))
+    return WarpCorrectMatrix2().transpose() * WarpCorrectMatrix1b().transpose() * trans_matrix();
 }
 
 // NASTRAN/MacNeal 形式の反り補正（辺の偶力による S^T）。本番未使用・検証用。
@@ -1079,17 +1083,8 @@ Eigen::MatrixXd QuadPlateElement::StiffnessMatrix()
         }
     }
 
-    // std::cout << "K: \n" << mat << std::endl;
-    // std::cout << "-------------------" << std::endl;
-    // std::cout << "rows: " << mat.rows() << "cols: " << mat.cols() << std::endl;
-    Eigen::MatrixXd trMat = trans_matrix();
+    Eigen::MatrixXd trMat = warped_trans_matrix();
 
-    // LocalMatrixd warp_matrix;
-    // warp_matrix = WarpCorrectMatrix1b();
-    // mat = warp_matrix * mat * warp_matrix.transpose();
-    ////matrix *= WarpCorrectMatrix().transpose(); // 不採用
-    // warp_matrix = WarpCorrectMatrix2();
-    // mat = warp_matrix * mat * warp_matrix.transpose();
     return trMat.transpose() * mat * trMat;
 }
 

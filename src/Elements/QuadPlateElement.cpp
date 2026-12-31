@@ -133,10 +133,11 @@ Eigen::MatrixXd QuadPlateElement::HVecs(Eigen::VectorXd shape_funcs)
     Vector v34 = p3 - p4;
     Vector v41 = p4 - p1;
 
-    double l12 = v12.norm();
-    double l23 = v23.norm();
-    double l34 = v34.norm();
-    double l41 = v41.norm();
+    // 辺長は平均平面上で測る
+    double l12 = std::hypot(v12.x, v12.y);
+    double l23 = std::hypot(v23.x, v23.y);
+    double l34 = std::hypot(v34.x, v34.y);
+    double l41 = std::hypot(v41.x, v41.y);
 
     double c5 = (p2.y - p1.y) / l12;
     double c6 = (p3.y - p2.y) / l23;

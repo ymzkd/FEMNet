@@ -2,7 +2,7 @@
 //   1) 慣性力の等価節点荷重: 合力と全体のモーメントが、要素面に分布する ρtA·a と一致する
 //      (平らな要素・反った要素、節点の始点の違い)
 //   2) 鉛直な壁柱: 自重で横に動かず、面内座屈荷重がオイラー荷重に収束する
-//   3) 要素剛性の節点力: 反った要素でも合力と、要素の法線まわりのモーメントがつり合う
+//   3) 要素剛性の節点力: 反った要素でも合力とモーメントがつり合う
 //   4) 要素座標軸の回転角 Beta を変えても、等方性材料の要素剛性は変わらない
 //   5) 整合質量: 平らな要素を面内の軸まわりに剛体回転させたときの慣性モーメントが閉形式と一致する
 #include <algorithm>
@@ -101,11 +101,11 @@ void TestStiffnessEquilibrium(const Quad &p, const std::string &name)
             M += p[i].cross(Vec3(f.segment<3>(6 * i))) + f.segment<3>(6 * i + 3);
         }
         errF = std::max(errF, F.norm());
-        errM = std::max(errM, std::abs(M.dot(ez)));
+        errM = std::max(errM, M.norm());
     }
     const double k = K.cwiseAbs().maxCoeff();
     CheckError(errF / k, 1e-12, name + " 節点力の合力");
-    CheckError(errM / k, 1e-12, name + " 法線まわりのモーメント");
+    CheckError(errM / k, 1e-12, name + " 節点力のモーメント");
 }
 
 // Beta を変えたときの要素剛性の比較。仮想ばねの大きさは Beta でわずかに変わるので、

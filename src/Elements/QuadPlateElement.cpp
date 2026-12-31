@@ -703,6 +703,10 @@ Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix1b()
     return mat;
 }
 
+// 法線方向モーメント補正 f = T2 * fp (T2 = I + s*a^T + B)
+// B: 実要素面の法線まわりのモーメントを0にする ΔMz = -(Mx*nx + My*ny)/nz を各節点に加える。
+// s*a^T: ΔMz と面内力のモーメントをつり合わせる面内力 R = a・fp を加える。
+// 対象は要素剛性による節点力(平均平面上で面内力がつり合っているもの)。
 Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix2()
 {
     Point p0 = plane.PointToCoord(Nodes[0]->Location);
@@ -726,10 +730,10 @@ Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix2()
     double delta = p0.y + p0.x + p1.y - p1.x - p2.y - p2.x - p3.y + p3.x;
 
     Eigen::VectorXd fas(24);
-    fas << p0.y, -p0.x, 0, -n0.x / n0.z, -n0.y / n0.z, 0,
-        p1.y, -p1.x, 0, -n1.x / n1.z, -n1.y / n1.z, 0,
-        p2.y, -p2.x, 0, -n2.x / n2.z, -n2.y / n2.z, 0,
-        p3.y, -p3.x, 0, -n3.x / n3.z, -n3.y / n3.z, 0;
+    fas << -p0.y, p0.x, 0, -n0.x / n0.z, -n0.y / n0.z, 0,
+        -p1.y, p1.x, 0, -n1.x / n1.z, -n1.y / n1.z, 0,
+        -p2.y, p2.x, 0, -n2.x / n2.z, -n2.y / n2.z, 0,
+        -p3.y, p3.x, 0, -n3.x / n3.z, -n3.y / n3.z, 0;
     fas /= delta;
 
     Eigen::MatrixXd mat = Eigen::MatrixXd::Identity(24, 24);
@@ -742,8 +746,13 @@ Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix2()
     mat.row(18) -= fas;
     mat.row(19) -= fas;
 
-    // std::cout << "Warp Correct 2: " << std::endl;
-    // std::cout << mat << std::endl;
+    // 各節点の ΔMz
+    const Vector normals[4] = {n0, n1, n2, n3};
+    for (int i = 0; i < 4; i++)
+    {
+        mat(6 * i + 5, 6 * i + 3) -= normals[i].x / normals[i].z;
+        mat(6 * i + 5, 6 * i + 4) -= normals[i].y / normals[i].z;
+    }
 
     return mat;
 }

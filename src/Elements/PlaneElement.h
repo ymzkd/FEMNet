@@ -38,11 +38,10 @@ std::ostream &operator<<(std::ostream &os, const MembraneStressData &strs);
 
 class PlaneElementBase : public ElementBase
 {
-protected:
+public:
     // ドリリング剛性の係数 γ = DrillingFactor * Fxy * G * t (無次元。t は膜厚、Fxy は面内せん断の剛性係数)
     static constexpr double DrillingFactor = 1e-2;
 
-public:
     double Beta = 0;
     Plane plane;
     Thickness thickness;

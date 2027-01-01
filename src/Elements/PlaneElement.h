@@ -21,6 +21,10 @@ std::ostream &operator<<(std::ostream &os, const MembraneStressData &strs);
 
 class PlaneElementBase : public ElementBase
 {
+protected:
+    // ドリリング剛性の係数 γ = DrillingFactor * G * t (無次元)
+    static constexpr double DrillingFactor = 1e-2;
+
 public:
     double Beta = 0;
     Plane plane;

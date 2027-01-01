@@ -76,24 +76,16 @@ void TestInertialForce(const Quad &p, const std::string &name)
     }
 }
 
-// 要素剛性の節点力のつり合い。仮想ばね(法線まわりの回転に対する対角剛性)はつり合いを
-// 満たさないので、法線まわりの回転が 0 の変位で確認する。
+// 要素剛性の節点力のつり合い(法線まわりの回転を含む全自由度)
 void TestStiffnessEquilibrium(const Quad &p, const std::string &name)
 {
     std::vector<Node> n = MakeNodes(p);
     QuadPlateElement el(&n[0], &n[1], &n[2], &n[3], 0.1, Material(1e7, 0.3, 1.0));
     const Eigen::MatrixXd K = el.StiffnessMatrix();
-    const Vec3 ez = Normal(p);
     double errF = 0, errM = 0;
     for (int c = 0; c < 24; c++)
     {
-        Eigen::VectorXd u = Eigen::VectorXd::Unit(24, c);
-        if (c % 6 >= 3)
-        {
-            const Vec3 th = u.segment<3>(c / 6 * 6 + 3);
-            u.segment<3>(c / 6 * 6 + 3) = th - ez * ez.dot(th);
-        }
-        const Eigen::VectorXd f = K * u;
+        const Eigen::VectorXd f = K.col(c);
         Vec3 F = Vec3::Zero(), M = Vec3::Zero();
         for (int i = 0; i < 4; i++)
         {
@@ -108,21 +100,16 @@ void TestStiffnessEquilibrium(const Quad &p, const std::string &name)
     CheckError(errM / k, 1e-12, name + " 節点力のモーメント");
 }
 
-// Beta を変えたときの要素剛性の比較。仮想ばねの大きさは Beta でわずかに変わるので、
-// 法線まわりの回転を除いて比較する。
+// Beta を変えたときの要素剛性の比較
 void TestStiffnessBeta(const Quad &p, const std::string &name)
 {
     std::vector<Node> n = MakeNodes(p);
     const Material mat(1e7, 0.3, 1.0);
-    const Vec3 ez = Normal(p);
-    Eigen::MatrixXd P = Eigen::MatrixXd::Identity(24, 24);
-    for (int i = 0; i < 4; i++)
-        P.block<3, 3>(6 * i + 3, 6 * i + 3) -= ez * ez.transpose();
-    const Eigen::MatrixXd K0 = P * QuadPlateElement(&n[0], &n[1], &n[2], &n[3], 0.1, mat, 0).StiffnessMatrix() * P;
+    const Eigen::MatrixXd K0 = QuadPlateElement(&n[0], &n[1], &n[2], &n[3], 0.1, mat, 0).StiffnessMatrix();
     for (int deg : {30, 45, 90, 135, 180, 270, -90})
     {
         const double beta = deg * std::acos(-1.0) / 180;
-        const Eigen::MatrixXd K = P * QuadPlateElement(&n[0], &n[1], &n[2], &n[3], 0.1, mat, beta).StiffnessMatrix() * P;
+        const Eigen::MatrixXd K = QuadPlateElement(&n[0], &n[1], &n[2], &n[3], 0.1, mat, beta).StiffnessMatrix();
         CheckError((K - K0).cwiseAbs().maxCoeff() / K0.cwiseAbs().maxCoeff(), 1e-12, name + " Beta=" + std::to_string(deg));
     }
 }

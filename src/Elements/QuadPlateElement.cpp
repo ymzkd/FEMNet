@@ -748,10 +748,10 @@ Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix2()
     }
 
     Eigen::VectorXd fas(24);
-    fas << -p0.y, p0.x, 0, -n0.x / n0.z, -n0.y / n0.z, 0,
-        -p1.y, p1.x, 0, -n1.x / n1.z, -n1.y / n1.z, 0,
-        -p2.y, p2.x, 0, -n2.x / n2.z, -n2.y / n2.z, 0,
-        -p3.y, p3.x, 0, -n3.x / n3.z, -n3.y / n3.z, 0;
+    fas << -p0.y, p0.x, 0, -n0.x / n0.z, -n0.y / n0.z, 1,
+        -p1.y, p1.x, 0, -n1.x / n1.z, -n1.y / n1.z, 1,
+        -p2.y, p2.x, 0, -n2.x / n2.z, -n2.y / n2.z, 1,
+        -p3.y, p3.x, 0, -n3.x / n3.z, -n3.y / n3.z, 1;
     fas /= delta;
 
     Eigen::MatrixXd mat = Eigen::MatrixXd::Identity(24, 24);
@@ -1036,25 +1036,45 @@ double QuadPlateElement::Area()
     return Vector::cross(d02, d13).norm() / 2;
 }
 
+// ドリリング剛性(要素座標系、各節点 u, v, θz の 12x12)。法線まわりの節点回転 θz と、膜の変位から決まる要素の面内回転
+// ω = (∂v/∂x - ∂u/∂y)/2 の差に対するペナルティ U = γ/2 ∫(θz - ω)² dA, γ = DrillingFactor・G・t。
+// 膜厚が 0 でも θz が特異にならないよう、t は膜厚と曲げ厚の大きい方とする。
+Eigen::Matrix<double, 12, 12> QuadPlateElement::DrillingStiffness()
+{
+    const double gamma = DrillingFactor * Mat.G() * std::max(thickness.plane_thick, thickness.plate_thick);
+    const double gp[2] = {-1 / std::sqrt(3.0), 1 / std::sqrt(3.0)};
+
+    Eigen::Matrix<double, 12, 12> K = Eigen::Matrix<double, 12, 12>::Zero();
+    for (double xi : gp)
+        for (double eta : gp)
+        {
+            const Eigen::Matrix2d J = JMatrix(xi, eta);
+            const Eigen::Vector4d N = ShapeFunction4(xi, eta);
+            Eigen::Matrix<double, 2, 4> dN; // 1行目: ∂N/∂ξ, 2行目: ∂N/∂η
+            dN << -(1 - eta), 1 - eta, 1 + eta, -(1 + eta),
+                -(1 - xi), -(1 + xi), 1 + xi, 1 - xi;
+            dN *= 0.25;
+            const Eigen::Matrix<double, 2, 4> dNdx = J.inverse() * dN;
+
+            // θz - ω = b・u
+            Eigen::Vector<double, 12> b;
+            for (int i = 0; i < node_num; i++)
+            {
+                b(3 * i) = dNdx(1, i) / 2;
+                b(3 * i + 1) = -dNdx(0, i) / 2;
+                b(3 * i + 2) = N(i);
+            }
+            K += gamma * J.determinant() * b * b.transpose();
+        }
+    return K;
+}
+
 Eigen::MatrixXd QuadPlateElement::StiffnessMatrix()
 {
     Eigen::MatrixXd Kpln = plane_element.localStiffnessMatrix();
     Eigen::MatrixXd Kplt = localStiffnessMatrix();
     // std::cout << "K plane: \n" << Kpln << std::endl;
     // std::cout << "K plate: \n" << Kplt << std::endl;
-    double max_diag = std::max(Kpln.diagonal().maxCoeff(), Kplt.diagonal().maxCoeff());
-
-    Eigen::Matrix4d Krotz = Eigen::Matrix4d::Identity() * max_diag / 10000.0;
-
-    // Krotz << 1, -0.5, -0.5,
-    //	-0.5, 1, -0.5,
-    //	-0.5, -0.5, 1;
-    // Krotz *=  0.03 * Mat->Young * thickness * Area() / 1000;
-
-    // Krotz.fill(100);
-    // std::cout << "K rotz: \n" << Krotz << std::endl;
-    // std::cout << "-------------------" << std::endl;
-    int indices_rotz[4]{5, 11, 17, 23};
     int indices_pln[8]{0, 1, 6, 7, 12, 13, 18, 19};
     int indices_plt[12]{2, 3, 4, 8, 9, 10, 14, 15, 16, 20, 21, 22};
 
@@ -1080,15 +1100,12 @@ Eigen::MatrixXd QuadPlateElement::StiffnessMatrix()
         }
     }
 
-    for (size_t i = 0; i < 4; i++)
-    {
-        int ir = indices_rotz[i];
-        for (size_t j = 0; j < 4; j++)
-        {
-            int ic = indices_rotz[j];
-            mat(ir, ic) = Krotz(i, j);
-        }
-    }
+    // ドリリング剛性 (u, v, θz)
+    const Eigen::Matrix<double, 12, 12> Kdrl = DrillingStiffness();
+    int indices_drl[12]{0, 1, 5, 6, 7, 11, 12, 13, 17, 18, 19, 23};
+    for (size_t i = 0; i < 12; i++)
+        for (size_t j = 0; j < 12; j++)
+            mat(indices_drl[i], indices_drl[j]) += Kdrl(i, j);
 
     Eigen::MatrixXd trMat = warped_trans_matrix();
 

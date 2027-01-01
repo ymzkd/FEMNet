@@ -140,6 +140,7 @@ QuadGradient ToGlobal(const Local &lc, const Mat24 &g, double gh, const Vec3 &m0
 
 QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, double *energy)
 {
+    RequireUnitStiffnessFactors(el.GetStiffnessFactors(), "QuadPlateElement");
     const double E = el.Mat.Young, nu = el.Mat.Poisson;
     const double tp = el.thickness.plane_thick;
     const double Ib = std::pow(el.thickness.plate_thick, 3) / 12.0;

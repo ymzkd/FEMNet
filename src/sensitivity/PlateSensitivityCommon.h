@@ -39,6 +39,13 @@ inline Eigen::Matrix2d DrillingStress(double gamma, double e)
     return S;
 }
 
+// 剛性係数を設定した要素は対応しない(感度の式は係数がすべて 1 の等方材料を前提にしている)
+inline void RequireUnitStiffnessFactors(const PlateStiffnessFactors &f, const char *name)
+{
+    if (f.Fxx != 1 || f.Fyy != 1 || f.Fxy != 1 || f.Mxx != 1 || f.Myy != 1 || f.Mxy != 1)
+        throw std::invalid_argument(std::string("PlateSensitivity: ") + name + " with stiffness factors is not supported");
+}
+
 // 感度の式が持つひずみエネルギーと、要素の剛性行列によるひずみエネルギーを照合する。
 // 要素側の定式化(剛性係数、反り補正など)が変わり、感度の式と合わなくなったことを検出する。
 template <int M>

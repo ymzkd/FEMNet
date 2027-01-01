@@ -482,13 +482,30 @@ Eigen::MatrixXd QuadPlateElement::BMatrix(double xi, double eta)
 }
 */
 
+void QuadPlateElement::SetStiffnessFactors(const PlateStiffnessFactors& f)
+{
+    const BendingStiffnessFactors bending{f.Mxx, f.Myy, f.Mxy};
+    bending.Validate();
+    plane_element.SetStiffnessFactors({f.Fxx, f.Fyy, f.Fxy});
+    bendingFactors_ = bending;
+}
+
+PlateStiffnessFactors QuadPlateElement::GetStiffnessFactors() const
+{
+    const auto f = plane_element.GetStiffnessFactors();
+    return {f.Fxx, f.Fyy, f.Fxy, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy};
+}
+
 Eigen::Matrix3d QuadPlateElement::DMatrix()
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
         Mat.Poisson, 1, 0,
         0, 0, (1.0 - Mat.Poisson) / 2.0;
-    return Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    Eigen::Matrix3d d = Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    if (!bendingFactors_.IsUnity())
+        return ScaleConstitutive(d, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy);
+    return d;
 }
 
 Eigen::MatrixXd QuadPlateElement::localStiffnessMatrix()
@@ -1037,11 +1054,12 @@ double QuadPlateElement::Area()
 }
 
 // ドリリング剛性(要素座標系、各節点 u, v, θz の 12x12)。法線まわりの節点回転 θz と、膜の変位から決まる要素の面内回転
-// ω = (∂v/∂x - ∂u/∂y)/2 の差に対するペナルティ U = γ/2 ∫(θz - ω)² dA, γ = DrillingFactor・G・t (t は膜厚)。
+// ω = (∂v/∂x - ∂u/∂y)/2 の差に対するペナルティ U = γ/2 ∫(θz - ω)² dA, γ = DrillingFactor・Fxy・G・t
+// (t は膜厚、Fxy は面内せん断の剛性係数)。
 // 膜厚が 0 の板では u, v と同じく θz にも剛性が付かない。
 Eigen::Matrix<double, 12, 12> QuadPlateElement::DrillingStiffness()
 {
-    const double gamma = DrillingFactor * Mat.G() * thickness.plane_thick;
+    const double gamma = DrillingFactor * plane_element.GetStiffnessFactors().Fxy * Mat.G() * thickness.plane_thick;
     const double gp[2] = {-1 / std::sqrt(3.0), 1 / std::sqrt(3.0)};
 
     Eigen::Matrix<double, 12, 12> K = Eigen::Matrix<double, 12, 12>::Zero();

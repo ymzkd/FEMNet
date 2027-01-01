@@ -10,7 +10,7 @@
 // 随伴解析が要らず、解析済みの変位だけから全節点の座標(XYZ)に関する感度が一度に求まる。
 //
 // 対応する範囲:
-//  - 要素: TriPlateElement(DKT)、QuadPlateElement(DKQ)
+//  - 要素: TriPlateElement(DKT)、QuadPlateElement(DKQ)。剛性係数を設定していないもの
 //  - 荷重: NodeLoad(形状によらず一定)、InertialForce、PlateLoad
 //  - 支点: 固定(変位0)、支点ばね(SupportSpringElement、形状によらず一定)
 // 上記以外の要素・荷重と剛床(RigidLink)を含むモデルは、感度が誤った値になるので例外を投げる。

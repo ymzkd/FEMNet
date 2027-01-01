@@ -33,6 +33,7 @@ TriGradient AreaVectorGradient(const Eigen::Matrix3d &r, const Eigen::Vector3d &
 
 TriGradient StiffnessEnergyGradient(TriPlateElement &el, const TriDisp &u, double *energy)
 {
+    RequireUnitStiffnessFactors(el.GetStiffnessFactors(), "TriPlateElement");
     const double E = el.Mat.Young, nu = el.Mat.Poisson;
     const double tp = el.thickness.plane_thick;
     const double Ib = std::pow(el.thickness.plate_thick, 3) / 12.0;

@@ -332,6 +332,19 @@ void TestUnsupported()
         s.op->Compute();
         Check(Throws([&] { ShapeSensitivity(s.op).Compute(); }), "beam element");
     }
+    for (int i = 0; i < 6; i++)
+    {
+        // 混在モデルの要素 0 は四角形、1 は三角形
+        PlateStiffnessFactors f;
+        (i == 0 ? f.Fxx : i == 1 ? f.Fyy : i == 2 ? f.Fxy : i == 3 ? f.Mxx : i == 4 ? f.Myy : f.Mxy) = 0.5;
+        Shell quad(Mesh::Mixed), tri(Mesh::Mixed);
+        dynamic_cast<QuadPlateElement &>(*quad.Plate(0)).SetStiffnessFactors(f);
+        dynamic_cast<TriPlateElement &>(*tri.Plate(1)).SetStiffnessFactors(f);
+        quad.Solve();
+        tri.Solve();
+        Check(Throws([&] { ShapeSensitivity(quad.op).Compute(); }) && Throws([&] { ShapeSensitivity(tri.op).Compute(); }),
+              "stiffness factor " + std::to_string(i));
+    }
     {
         Shell s(Mesh::Quad);
         s.op = std::make_shared<FELinearStaticOp>(s.model, Loads{std::make_shared<NodeBodyForce>(&s.model->Nodes[7], 0, 0, -1)});

@@ -320,13 +320,30 @@ Eigen::MatrixXd TriPlateElement::BMatrix(double L2, double L3)
 //	std::cout << "qy: " << qy << std::endl;
 // }
 
+void TriPlateElement::SetStiffnessFactors(const PlateStiffnessFactors& f)
+{
+    const BendingStiffnessFactors bending{f.Mxx, f.Myy, f.Mxy};
+    bending.Validate();
+    plane_element.SetStiffnessFactors({f.Fxx, f.Fyy, f.Fxy});
+    bendingFactors_ = bending;
+}
+
+PlateStiffnessFactors TriPlateElement::GetStiffnessFactors() const
+{
+    const auto f = plane_element.GetStiffnessFactors();
+    return {f.Fxx, f.Fyy, f.Fxy, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy};
+}
+
 Eigen::Matrix3d TriPlateElement::DMatrix()
 {
     Eigen::Matrix3d mat;
     mat << 1, Mat.Poisson, 0,
         Mat.Poisson, 1, 0,
         0, 0, (1 - Mat.Poisson) / 2;
-    return Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    Eigen::Matrix3d d = Mat.Young * pow(thickness.plate_thick, 3) / 12 / (1 - Mat.Poisson * Mat.Poisson) * mat;
+    if (!bendingFactors_.IsUnity())
+        return ScaleConstitutive(d, bendingFactors_.Mxx, bendingFactors_.Myy, bendingFactors_.Mxy);
+    return d;
 }
 
 // Eigen::MatrixXd TriPlateElement::localStiffnessMatrix_Save()
@@ -653,7 +670,7 @@ double TriPlateElement::Area()
 // 被積分関数は2次なので、辺の中点を使う3点積分で正確に計算できる。
 Eigen::Matrix<double, 9, 9> TriPlateElement::DrillingStiffness()
 {
-    const double gamma = DrillingFactor * Mat.G() * thickness.plane_thick;
+    const double gamma = DrillingFactor * plane_element.GetStiffnessFactors().Fxy * Mat.G() * thickness.plane_thick;
     const double area = Area();
     Point p[3];
     for (int i = 0; i < 3; i++)

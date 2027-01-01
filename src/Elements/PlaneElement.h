@@ -3,6 +3,23 @@
 
 #include "ElementBase.h"
 
+// Multipliers in the element's existing local axes. Values are checked when
+// applied; an all-one set is the original, unmodified element.
+struct MembraneStiffnessFactors
+{
+    double Fxx = 1, Fyy = 1, Fxy = 1;
+#ifndef SWIG
+    bool IsUnity() const { return Fxx == 1 && Fyy == 1 && Fxy == 1; }
+    void Validate() const;
+#endif
+};
+
+struct PlateStiffnessFactors
+{
+    double Fxx = 1, Fyy = 1, Fxy = 1;
+    double Mxx = 1, Myy = 1, Mxy = 1;
+};
+
 Eigen::Vector<double, 4> ShapeFunction4(double xi, double eta);
 Eigen::Vector<double, 6> ShapeFunctionTriangle6(double xi, double eta);
 Eigen::Vector<double, 8> ShapeFunctionSerendipity8(double xi, double eta);
@@ -22,7 +39,7 @@ std::ostream &operator<<(std::ostream &os, const MembraneStressData &strs);
 class PlaneElementBase : public ElementBase
 {
 protected:
-    // ドリリング剛性の係数 γ = DrillingFactor * G * t (無次元。t は膜厚)
+    // ドリリング剛性の係数 γ = DrillingFactor * Fxy * G * t (無次元。t は膜厚、Fxy は面内せん断の剛性係数)
     static constexpr double DrillingFactor = 1e-2;
 
 public:
@@ -31,6 +48,17 @@ public:
     Thickness thickness;
 
     virtual std::vector<NodeLoadData> AreaForceToNodeLoadData(std::vector<Vector> load_vecs) = 0;
+
+#ifndef SWIG
+protected:
+    struct BendingStiffnessFactors
+    {
+        double Mxx = 1, Myy = 1, Mxy = 1;
+        bool IsUnity() const { return Mxx == 1 && Myy == 1 && Mxy == 1; }
+        void Validate() const;
+    };
+    static Eigen::Matrix3d ScaleConstitutive(const Eigen::Matrix3d& d, double x, double y, double xy);
+#endif
 };
 
 struct PlateStressData

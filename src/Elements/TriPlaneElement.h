@@ -14,6 +14,7 @@ private:
 
     static constexpr ElementType type = ElementType::TriMembrane;
     Eigen::MatrixXd BMatrix();
+    MembraneStiffnessFactors membraneFactors_;
     Eigen::Matrix3d DMatrix();
     Eigen::MatrixXd localStiffnessMatrix();
 
@@ -24,6 +25,10 @@ private:
 public:
     Node *Nodes[3];
     std::vector<Node *> NodesList() override { return std::vector<Node *>{Nodes[0], Nodes[1], Nodes[2]}; }
+
+    // Changes this element; configure before adding it to a model.
+    void SetStiffnessFactors(const MembraneStiffnessFactors& factors);
+    MembraneStiffnessFactors GetStiffnessFactors() const;
 
     TriPlaneElement() {};
     TriPlaneElement(Node *n0, Node *n1, Node *n2, double t, Material mat, double beta = 0);

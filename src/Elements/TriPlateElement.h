@@ -21,6 +21,7 @@ private:
     Eigen::Matrix3d DMatrix();
 
     Eigen::MatrixXd localStiffnessMatrix();
+    Eigen::Matrix<double, 9, 9> DrillingStiffness();
 
     Eigen::MatrixXd geometric_local_stiffness_matrix(const std::vector<Displacement> &disp) override;
 

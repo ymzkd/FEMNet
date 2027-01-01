@@ -166,6 +166,8 @@ namespace std {
 
     // StressData vectors
     %template(VectorBeamStressData) std::vector<BeamStressData>;
+    // GetBeamStressesComponents() の戻り値 [点][荷重ケース]
+    %template(VectorBeamStressDataList) std::vector<std::vector<BeamStressData>>;
     %template(VectorPlateStressData) std::vector<PlateStressData>;
 
     // BeamPolyLoad vectors and lists (default constructors added)

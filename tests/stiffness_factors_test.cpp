@@ -77,6 +77,15 @@ template<class T> void patch(T e) {
                 near(reduced(i,i) / k(i,i), r, "drilling follows uniformly scaled stiffness");
             }
         }
+        // Drilling follows the in-plane shear factor only.
+        auto shear = e, others = e;
+        shear.SetStiffnessFactors({1, 1, .36, 1, 1, 1});
+        others.SetStiffnessFactors({.25, .64, 1, .49, .81, .16});
+        const auto kShear = shear.StiffnessMatrix(), kOthers = others.StiffnessMatrix();
+        for (int i = 5; i < k.rows(); i += 6) {
+            near(kShear(i,i) / k(i,i), .36, "drilling follows Fxy");
+            near(kOthers(i,i) / k(i,i), 1, "drilling is independent of the other factors");
+        }
         for(double r:{1.,.25}){
             auto g=e.GetStiffnessFactors();g.Fxx=g.Mxx=r;
             auto c=e; c.SetStiffnessFactors(g);

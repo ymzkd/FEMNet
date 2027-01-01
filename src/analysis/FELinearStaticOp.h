@@ -1,9 +1,14 @@
 #ifndef _FELINEARSTATICOP_
 #define _FELINEARSTATICOP_
 
+#ifndef SWIG
+#include <unordered_map>
+#endif
+
 #include "FEAnalysis.h"
 
 struct LinearStaticDeformFactor;
+class ReducedSystem;
 
 // Static Solver Package
 class FELinearStaticOp : public FEDeformOperator
@@ -15,6 +20,24 @@ private:
     // Operatorが唯一の保存場所として所有する。Compute()の反復で更新され、
     // 別ケースの解析後もこのケースの応力を正しく復元できる。
     ElementStates m_states;
+
+    // 梁要素に効く荷重の索引。部材内の応力・変位を求めるときに、全荷重を走査せずに引く。
+    // 解析のときに loads から作るので、解析後に loads を変えても、解き直すまで反映されない
+    std::unordered_map<int, std::vector<std::shared_ptr<BeamLoadBase>>> m_beam_loads; // 要素Id → 部材荷重
+    std::vector<std::shared_ptr<InertialForce>> m_inertial_loads;                     // 全ての梁に効く荷重
+
+    void IndexBeamLoads();
+
+    // 梁要素に効く荷重を順に f へ渡す(慣性力は等分布の部材荷重にする)
+    template <class F>
+    void ForEachBeamLoad(BeamElement *beam, F &&f) const;
+
+    // Compute() と ComputeAll() の共通処理。ops は同じモデルを参照し、空でないこと
+    static void SolveAll(const std::vector<FELinearStaticOp *> &ops);
+
+    // このケースを解く。initial_solver / initial_mij は全要素が機能する状態の剛性の分解
+    void Solve(const ReducedSystem &rs, ISparseSolver &initial_solver,
+               const Eigen::SparseMatrix<double> &initial_mij);
 
 public:
     std::vector<std::shared_ptr<LoadBase>> loads;
@@ -44,12 +67,21 @@ public:
 
     // 状態依存要素の反復解法による線形静的解析。
     // 要素状態(m_states)はOperatorが所有し、組立時にFEModelへ明示的に渡す。
+    // 結果は、この時点の loads に対するもの。後から loads を変えたときは解き直すこと
     void Compute();
+
+    // 同じモデルの複数の荷重ケースをまとめて解く。結果は各ケースで Compute() を呼んだ場合と同じ。
+    // 剛性行列の組立と分解を全ケースで1回にする(状態依存要素の状態が変わったケースの
+    // 2回目以降の反復だけは、ケースごとに組み直す)。計算済みのケースも解き直す
+    static void ComputeAll(const std::vector<std::shared_ptr<FELinearStaticOp>> &ops);
 
     // 状態依存要素の収束時状態を返す(未登録・非状態依存要素はtrue)
     bool GetElementState(int eid) const { return m_states.Get(eid); }
 
     BeamStressData GetBeamStress(int eid, double p) override;
+
+    // 要素に効く荷重を引くのを点ごとに繰り返さず、1回で全点の応力を求める
+    std::vector<BeamStressData> GetBeamStresses(int eid, const std::vector<double>& ps) override;
 
     /// <summary>
     /// Obtain stress data for plate elements
@@ -102,8 +134,13 @@ public:
     // FEDeformCase を介して継承されました
     BeamStressData GetBeamStress(int eid, double p) override;
 
+    std::vector<BeamStressData> GetBeamStresses(int eid, const std::vector<double>& ps) override;
+
     // 各LinearStaticDeformFactorのインデックスに対応する応力を返す
     std::vector<BeamStressData> GetBeamStressComponents(int eid, double p);
+
+    // GetBeamStressComponents の複数点版。戻り値は [点(psの並び)][LinearStaticDeformFactorのインデックス]
+    std::vector<std::vector<BeamStressData>> GetBeamStressesComponents(int eid, const std::vector<double>& ps);
 
     PlateStressData GetPlateStressData(int eid, double xi, double eta) override;
 

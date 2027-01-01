@@ -245,7 +245,7 @@ int main()
     dkq.SetStiffnessFactors({.52, .91, 1., .15, 1., .34});
     m1.Save(path_a);
     FEModel m3; m3.Load(path_a); m3.Save(path_b);
-    Check(ReadFile(path_a).find("STIFFNESS_FACTORS 4\n") != std::string::npos, "V4 sparse count");
+    Check(ReadFile(path_a).find("STIFFNESS_FACTORS 4") != std::string::npos, "V4 sparse count");
     Check(ReadFile(path_a) == ReadFile(path_b), "V4 exact round trip");
     for (int i = 3; i <= 6; ++i)
         Check(m3.Elements[i]->StiffnessMatrix().isApprox(m1.Elements[i]->StiffnessMatrix(), 1e-13),

@@ -666,6 +666,33 @@ double TriPlateElement::Area()
     return vn.norm() / 2;
 }
 
+// ドリリング剛性(要素座標系、各節点 u, v, θz の 9x9)。定式化は QuadPlateElement::DrillingStiffness と同じ。
+// 被積分関数は2次なので、辺の中点を使う3点積分で正確に計算できる。
+Eigen::Matrix<double, 9, 9> TriPlateElement::DrillingStiffness()
+{
+    const double gamma = DrillingFactor * plane_element.GetStiffnessFactors().Fxy * Mat.G() * thickness.plane_thick;
+    const double area = Area();
+    Point p[3];
+    for (int i = 0; i < 3; i++)
+        p[i] = plane.PointToCoord(Nodes[i]->Location);
+
+    Eigen::Matrix<double, 9, 9> K = Eigen::Matrix<double, 9, 9>::Zero();
+    for (int g = 0; g < 3; g++) // 節点 g の対辺の中点
+    {
+        // θz - ω = b・u
+        Eigen::Vector<double, 9> b;
+        for (int i = 0; i < 3; i++)
+        {
+            const int j = (i + 1) % 3, k = (i + 2) % 3;
+            b(3 * i) = (p[k].x - p[j].x) / (4 * area);
+            b(3 * i + 1) = -(p[j].y - p[k].y) / (4 * area);
+            b(3 * i + 2) = i == g ? 0.0 : 0.5;
+        }
+        K += gamma * area / 3 * b * b.transpose();
+    }
+    return K;
+}
+
 Eigen::MatrixXd TriPlateElement::StiffnessMatrix()
 {
     Eigen::MatrixXd Kpln = plane_element.localStiffnessMatrix();
@@ -673,20 +700,6 @@ Eigen::MatrixXd TriPlateElement::StiffnessMatrix()
     // Eigen::MatrixXd Kplt = localStiffnessMatrix();
     // std::cout << "K plane: \n" << Kpln << std::endl;
     // std::cout << "K plate: \n" << Kplt << std::endl;
-    // Scale drilling stabilization with the assembled membrane and bending stiffness.
-    const double max_diag = std::max(Kpln.diagonal().maxCoeff(), Kplt.diagonal().maxCoeff());
-
-    Eigen::Matrix3d Krotz = Eigen::Matrix3d::Identity() * max_diag / 1000;
-
-    // Krotz << 1, -0.5, -0.5,
-    //	-0.5, 1, -0.5,
-    //	-0.5, -0.5, 1;
-    // Krotz *=  0.03 * Mat->Young * thickness * Area() / 1000;
-
-    // Krotz.fill(100);
-    // std::cout << "K rotz: \n" << Krotz << std::endl;
-    // std::cout << "-------------------" << std::endl;
-    int indices_rotz[3]{5, 11, 17};
     int indices_pln[6]{0, 1, 6, 7, 12, 13};
     int indices_plt[9]{2, 3, 4, 8, 9, 10, 14, 15, 16};
 
@@ -712,15 +725,12 @@ Eigen::MatrixXd TriPlateElement::StiffnessMatrix()
         }
     }
 
-    for (size_t i = 0; i < 3; i++)
-    {
-        int ir = indices_rotz[i];
-        for (size_t j = 0; j < 3; j++)
-        {
-            int ic = indices_rotz[j];
-            mat(ir, ic) = Krotz(i, j);
-        }
-    }
+    // ドリリング剛性 (u, v, θz)
+    const Eigen::Matrix<double, 9, 9> Kdrl = DrillingStiffness();
+    int indices_drl[9]{0, 1, 5, 6, 7, 11, 12, 13, 17};
+    for (size_t i = 0; i < 9; i++)
+        for (size_t j = 0; j < 9; j++)
+            mat(indices_drl[i], indices_drl[j]) += Kdrl(i, j);
 
     // std::cout << "K: \n" << mat << std::endl;
     // std::cout << "-------------------" << std::endl;

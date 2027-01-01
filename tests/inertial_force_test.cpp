@@ -6,6 +6,8 @@
 //   3) 両端固定の梁: 軸力・せん断力・モーメント・たわみ・反力の閉形式解(局所 x・y・z の各成分)
 //   4) 材端ばね・剛域のある梁: 閉形式解
 //   5) 荷重組み合わせ(FromCombination)で係数倍した慣性力の応力が係数倍になる
+//   6) 複数点の応力をまとめて求める GetBeamStresses / GetBeamStressesComponents が、1点ずつ求めた値と一致する
+//   7) 部材内の応力・変位に足す荷重: 慣性力と部材荷重の混在、解析の前後で loads を変えた場合
 // 引数に出力ファイルを与えると、実装変更の前後で比較するための節点変位・反力・部材応力を書き出す
 #include <algorithm>
 #include <cmath>
@@ -593,6 +595,131 @@ void TestCombination()
 }
 
 // ---------------------------------------------------------------------------
+// 6) 複数点の応力の一括取得: 点の並び・ケースの並びを保ち、1点ずつ求めた値とビット単位で一致する
+bool Same(const BeamStressData &a, const BeamStressData &b)
+{
+    return a.Nx == b.Nx && a.Qy == b.Qy && a.Qz == b.Qz && a.Mx == b.Mx && a.My == b.My && a.Mz == b.Mz;
+}
+
+void TestStressList()
+{
+    std::cout << "[6] 複数点の応力の一括取得" << std::endl;
+    auto m = BuildFrame(true);
+    m->add_element(TensionTrussElement(14, &m->Nodes[1], &m->Nodes[4], &m->Sections[2], m->Materials[0]));
+    auto c1 = std::make_shared<FELinearStaticOp>(m, Loads{Inertial(Accel3)});
+    auto c2 = std::make_shared<FELinearStaticOp>(m, EquivalentLoads(*m, Accels[0]));
+    c1->Compute();
+    c2->Compute();
+    const double f1 = 1.3, f2 = -0.7;
+    LinearStaticCombinationOperator comb(m, {LinearStaticDeformFactor(c1, f1), LinearStaticDeformFactor(c2, f2)});
+
+    const std::vector<double> ps{1.0, 0.0, 0.5, 0.03, 0.5}; // 並び順どおりに返ること(昇順でない・重複あり)
+    std::vector<int> eids(std::begin(FrameBeamIds), std::end(FrameBeamIds));
+    eids.push_back(12); // トラス
+    eids.push_back(14); // 引張専用トラス
+
+    bool single = true, combined = true, comps = true;
+    for (int eid : eids)
+    {
+        std::vector<BeamStressData> s1 = c1->GetBeamStresses(eid, ps), s2 = c2->GetBeamStresses(eid, ps);
+        std::vector<BeamStressData> sc = comb.GetBeamStresses(eid, ps);
+        std::vector<std::vector<BeamStressData>> cc = comb.GetBeamStressesComponents(eid, ps);
+        single = single && s1.size() == ps.size() && s2.size() == ps.size();
+        combined = combined && sc.size() == ps.size();
+        comps = comps && cc.size() == ps.size();
+        for (size_t i = 0; single && combined && comps && i < ps.size(); i++)
+        {
+            const BeamStressData p1 = c1->GetBeamStress(eid, ps[i]), p2 = c2->GetBeamStress(eid, ps[i]);
+            single = Same(s1[i], p1) && Same(s2[i], p2);
+            BeamStressData sum;
+            sum += f1 * p1;
+            sum += f2 * p2;
+            combined = Same(sc[i], sum) && Same(comb.GetBeamStress(eid, ps[i]), sum);
+            comps = cc[i].size() == 2 && Same(cc[i][0], f1 * p1) && Same(cc[i][1], f2 * p2);
+        }
+    }
+    Check(single, "単一ケース: 1点ずつの値と一致");
+    Check(combined, "荷重組み合わせ: 各ケースの値 × 係数の和と一致");
+    Check(comps, "荷重組み合わせの成分: [点][ケース] の並びで各ケースの値 × 係数と一致");
+    Check(c1->GetBeamStresses(0, {}).empty() && comb.GetBeamStresses(0, {}).empty(), "点が無ければ空");
+}
+
+// ---------------------------------------------------------------------------
+// 7) 部材内の応力・変位に足す荷重は、解析した時点の loads のうち、その要素に効くもの
+std::vector<double> MemberValues(FELinearStaticOp &op, bool stress)
+{
+    std::vector<double> v;
+    for (int eid : FrameBeamIds)
+        for (double p : StressPoints)
+        {
+            if (stress)
+            {
+                BeamStressData s = op.GetBeamStress(eid, p);
+                Append(v, Forces(s));
+                Append(v, Moments(s));
+            }
+            else
+                Append(v, Translations(op.GetBeamDisplace(eid, p)));
+        }
+    return v;
+}
+
+void TestMemberLoadSelection()
+{
+    std::cout << "[7] 部材内の応力・変位に足す荷重" << std::endl;
+    auto m = BuildFrame(true);
+    auto beam_load = [&](int eid, double w, BeamLoadAxis axis) {
+        return std::make_shared<BeamPolyLoad>(std::vector<double>{w, 0.5 * w}, std::vector<double>{0.1, 0.8},
+                                              m->GetBeamElement(eid), axis);
+    };
+    const Loads member_loads{
+        beam_load(9, 3.0, BeamLoadAxis::YAxis),
+        std::make_shared<NodeLoad>(8, 1000.0, -2000.0, 0.0, 0.0, 0.0, 0.0),
+        beam_load(4, -5.0, BeamLoadAxis::ZAxis),
+        std::make_shared<AxialPolyLoad>(std::vector<double>{2.0, 2.0}, std::vector<double>{0.0, 1.0}, m->GetBeamElement(4)),
+        beam_load(4, 1.5, BeamLoadAxis::YAxis)};
+
+    // 慣性力2つと、一部の梁だけに載る部材荷重を混ぜたケースが、別々に解いたケースの和になる
+    Loads mixed{Inertial(Accel3)};
+    mixed.insert(mixed.end(), member_loads.begin(), member_loads.end());
+    mixed.push_back(Inertial(Accels[1]));
+    FELinearStaticOp all(m, mixed);
+    all.Compute();
+    std::vector<FELinearStaticOp> parts{
+        FELinearStaticOp(m, Loads{Inertial(Accel3)}), FELinearStaticOp(m, member_loads), FELinearStaticOp(m, Loads{Inertial(Accels[1])})};
+    for (FELinearStaticOp &op : parts)
+        op.Compute();
+    for (bool stress : {true, false})
+    {
+        std::vector<double> sum;
+        for (FELinearStaticOp &op : parts)
+        {
+            std::vector<double> v = MemberValues(op, stress);
+            sum.resize(v.size(), 0.0);
+            for (size_t i = 0; i < v.size(); i++)
+                sum[i] += v[i];
+        }
+        CheckClose(MemberValues(all, stress), sum, 1e-10, stress ? "混在したケースの応力" : "混在したケースの部材内の変位");
+    }
+
+    // 作成後、解析の前に足した荷重も効く
+    FELinearStaticOp op(m, Loads{Inertial(Accel3)});
+    op.loads.insert(op.loads.end(), member_loads.begin(), member_loads.end());
+    op.loads.push_back(Inertial(Accels[1]));
+    op.Compute();
+    CheckClose(MemberValues(op, true), MemberValues(all, true), 1e-10, "解析の前に足した荷重: 応力");
+    CheckClose(MemberValues(op, false), MemberValues(all, false), 1e-10, "解析の前に足した荷重: 部材内の変位");
+
+    // 解析の後に loads を変えても、解き直すまで結果は変わらない
+    const std::vector<double> s0 = MemberValues(op, true), d0 = MemberValues(op, false);
+    op.loads = member_loads;
+    Check(MemberValues(op, true) == s0 && MemberValues(op, false) == d0, "解析の後に変えた荷重は反映されない");
+    op.Compute();
+    CheckClose(MemberValues(op, true), MemberValues(parts[1], true), 1e-10, "解き直すと変えた荷重になる: 応力");
+    CheckClose(MemberValues(op, false), MemberValues(parts[1], false), 1e-10, "解き直すと変えた荷重になる: 部材内の変位");
+}
+
+// ---------------------------------------------------------------------------
 // 実装変更の前後で比較するための値を書き出す
 void Dump(const std::string &path)
 {
@@ -656,6 +783,8 @@ int main(int argc, char **argv)
     TestFixedBeamClosedForm();
     TestComplexBeamClosedForm();
     TestCombination();
+    TestStressList();
+    TestMemberLoadSelection();
 
     if (argc > 1)
     {

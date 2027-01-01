@@ -133,10 +133,11 @@ Eigen::MatrixXd QuadPlateElement::HVecs(Eigen::VectorXd shape_funcs)
     Vector v34 = p3 - p4;
     Vector v41 = p4 - p1;
 
-    double l12 = v12.norm();
-    double l23 = v23.norm();
-    double l34 = v34.norm();
-    double l41 = v41.norm();
+    // 辺長は平均平面上で測る
+    double l12 = std::hypot(v12.x, v12.y);
+    double l23 = std::hypot(v23.x, v23.y);
+    double l34 = std::hypot(v34.x, v34.y);
+    double l41 = std::hypot(v41.x, v41.y);
 
     double c5 = (p2.y - p1.y) / l12;
     double c6 = (p3.y - p2.y) / l23;
@@ -608,11 +609,15 @@ QuadPlateElement::trans_matrix()
     for (int i = 0; i < numBlocks; ++i)
         matrix.block(i * tr0.rows(), i * tr0.cols(), tr0.rows(), tr0.cols()) = tr0;
 
-    // 反り補正（Q4-1）: WC1b(力補正) + WC2(法線モーメント補正)
-    matrix = WarpCorrectMatrix1b().transpose() * matrix;
-    matrix = WarpCorrectMatrix2().transpose() * matrix;
-
     return matrix;
+}
+
+QuadPlateElement::LocalMatrixd
+QuadPlateElement::warped_trans_matrix()
+{
+    // 節点力 f = T0^T * T1 * T2 * fp に対応する変位の変換 up = T2^T * T1^T * T0 * u
+    // (T0: 座標軸の回転, T1: WC1b(力補正), T2: WC2(法線モーメント補正))
+    return WarpCorrectMatrix2().transpose() * WarpCorrectMatrix1b().transpose() * trans_matrix();
 }
 
 // NASTRAN/MacNeal 形式の反り補正（辺の偶力による S^T）。本番未使用・検証用。
@@ -720,6 +725,12 @@ Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix1b()
     return mat;
 }
 
+// 法線方向モーメント補正 f = T2 * fp (T2 = I + s*a^T + B)
+// B: 実要素面の法線まわりのモーメントを0にする ΔMz = -(Mx*nx + My*ny)/nz を各節点に加える。
+// s*a^T: ΔMz と面内力のモーメントをつり合わせる面内力 R = a・fp を加える。
+//        s は各節点の R の向き。Beta で回転する前の軸に対して定め、回転後の軸の成分で表す
+//        (回転後の軸に固定すると、Beta=90° で R がモーメントを生じなくなり delta=0 になる)。
+// 対象は要素剛性による節点力(平均平面上で面内力がつり合っているもの)。
 Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix2()
 {
     Point p0 = plane.PointToCoord(Nodes[0]->Location);
@@ -740,27 +751,36 @@ Eigen::MatrixXd QuadPlateElement::WarpCorrectMatrix2()
     Vector n3 = Vector::cross(v23, v30);
     n3 = n3 * (1 / n3.norm());
 
-    double delta = p0.y + p0.x + p1.y - p1.x - p2.y - p2.x - p3.y + p3.x;
+    // R の向き s_i (s0: Beta=0 での向き) と、R=1 のときのモーメント delta
+    const Point p[4] = {p0, p1, p2, p3};
+    const double s0[4][2] = {{1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
+    const double cosb = std::cos(Beta), sinb = std::sin(Beta);
+    Eigen::VectorXd s = Eigen::VectorXd::Zero(24);
+    double delta = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        s(6 * i) = cosb * s0[i][0] + sinb * s0[i][1];
+        s(6 * i + 1) = -sinb * s0[i][0] + cosb * s0[i][1];
+        delta += s(6 * i) * p[i].y - s(6 * i + 1) * p[i].x;
+    }
 
     Eigen::VectorXd fas(24);
-    fas << p0.y, -p0.x, 0, -n0.x / n0.z, -n0.y / n0.z, 0,
-        p1.y, -p1.x, 0, -n1.x / n1.z, -n1.y / n1.z, 0,
-        p2.y, -p2.x, 0, -n2.x / n2.z, -n2.y / n2.z, 0,
-        p3.y, -p3.x, 0, -n3.x / n3.z, -n3.y / n3.z, 0;
+    fas << -p0.y, p0.x, 0, -n0.x / n0.z, -n0.y / n0.z, 1,
+        -p1.y, p1.x, 0, -n1.x / n1.z, -n1.y / n1.z, 1,
+        -p2.y, p2.x, 0, -n2.x / n2.z, -n2.y / n2.z, 1,
+        -p3.y, p3.x, 0, -n3.x / n3.z, -n3.y / n3.z, 1;
     fas /= delta;
 
     Eigen::MatrixXd mat = Eigen::MatrixXd::Identity(24, 24);
-    mat.row(0) += fas;
-    mat.row(1) -= fas;
-    mat.row(6) += fas;
-    mat.row(7) += fas;
-    mat.row(12) -= fas;
-    mat.row(13) += fas;
-    mat.row(18) -= fas;
-    mat.row(19) -= fas;
+    mat += s * fas.transpose();
 
-    // std::cout << "Warp Correct 2: " << std::endl;
-    // std::cout << mat << std::endl;
+    // 各節点の ΔMz
+    const Vector normals[4] = {n0, n1, n2, n3};
+    for (int i = 0; i < 4; i++)
+    {
+        mat(6 * i + 5, 6 * i + 3) -= normals[i].x / normals[i].z;
+        mat(6 * i + 5, 6 * i + 4) -= normals[i].y / normals[i].z;
+    }
 
     return mat;
 }
@@ -857,14 +877,14 @@ Eigen::MatrixXd QuadPlateElement::NodeConsistentMass()
         {
             double detJ = JMatrix(intg_params(ix), intg_params(iy)).determinant();
 
-            // ui, vi, wi...
+            // 並進: ρt∫N^T*N dA (ui, vi, wi...)
             Eigen::Vector4d spf = ShapeFunction4(intg_params(ix), intg_params(iy));
             Eigen::MatrixXd shape_mat = Eigen::MatrixXd::Zero(3, 12);
             shape_mat << spf(0), 0, 0, spf(1), 0, 0, spf(2), 0, 0, spf(3), 0, 0,
                 0, spf(0), 0, 0, spf(1), 0, 0, spf(2), 0, 0, spf(3), 0,
                 0, 0, spf(0), 0, 0, spf(1), 0, 0, spf(2), 0, 0, spf(3);
 
-            // wi, theta_xi, theta_yi...
+            // 回転慣性: ρt^3/12∫H^T*H dA (wi, theta_xi, theta_yi...)
             Eigen::MatrixXd H_mat = HVecs(ShapeFunctionSerendipity8(intg_params(ix), intg_params(iy)));
             Eigen::Matrix<double, 12, 12> MassComp;
             MassComp = shape_mat.transpose() * shape_mat;
@@ -875,7 +895,7 @@ Eigen::MatrixXd QuadPlateElement::NodeConsistentMass()
             MassComp = H_mat.transpose() * H_mat;
             for (size_t j = 0; j < 12; j++)
                 for (size_t k = 0; k < 12; k++)
-                    M(HVecs_indices[j], HVecs_indices[k]) += MassComp(j, k) * intg_weights(ix) * intg_weights(iy) * detJ * Mat.dense * t3;
+                    M(HVecs_indices[j], HVecs_indices[k]) += MassComp(j, k) * intg_weights(ix) * intg_weights(iy) * detJ * Mat.dense * t3 / 12.0;
         }
     }
 
@@ -1033,26 +1053,46 @@ double QuadPlateElement::Area()
     return Vector::cross(d02, d13).norm() / 2;
 }
 
+// ドリリング剛性(要素座標系、各節点 u, v, θz の 12x12)。法線まわりの節点回転 θz と、膜の変位から決まる要素の面内回転
+// ω = (∂v/∂x - ∂u/∂y)/2 の差に対するペナルティ U = γ/2 ∫(θz - ω)² dA, γ = DrillingFactor・Fxy・G・t
+// (t は膜厚、Fxy は面内せん断の剛性係数)。
+// 膜厚が 0 の板では u, v と同じく θz にも剛性が付かない。
+Eigen::Matrix<double, 12, 12> QuadPlateElement::DrillingStiffness()
+{
+    const double gamma = DrillingFactor * plane_element.GetStiffnessFactors().Fxy * Mat.G() * thickness.plane_thick;
+    const double gp[2] = {-1 / std::sqrt(3.0), 1 / std::sqrt(3.0)};
+
+    Eigen::Matrix<double, 12, 12> K = Eigen::Matrix<double, 12, 12>::Zero();
+    for (double xi : gp)
+        for (double eta : gp)
+        {
+            const Eigen::Matrix2d J = JMatrix(xi, eta);
+            const Eigen::Vector4d N = ShapeFunction4(xi, eta);
+            Eigen::Matrix<double, 2, 4> dN; // 1行目: ∂N/∂ξ, 2行目: ∂N/∂η
+            dN << -(1 - eta), 1 - eta, 1 + eta, -(1 + eta),
+                -(1 - xi), -(1 + xi), 1 + xi, 1 - xi;
+            dN *= 0.25;
+            const Eigen::Matrix<double, 2, 4> dNdx = J.inverse() * dN;
+
+            // θz - ω = b・u
+            Eigen::Vector<double, 12> b;
+            for (int i = 0; i < node_num; i++)
+            {
+                b(3 * i) = dNdx(1, i) / 2;
+                b(3 * i + 1) = -dNdx(0, i) / 2;
+                b(3 * i + 2) = N(i);
+            }
+            K += gamma * J.determinant() * b * b.transpose();
+        }
+    return K;
+}
+
 Eigen::MatrixXd QuadPlateElement::StiffnessMatrix()
 {
     Eigen::MatrixXd Kpln = plane_element.localStiffnessMatrix();
     Eigen::MatrixXd Kplt = localStiffnessMatrix();
     // std::cout << "K plane: \n" << Kpln << std::endl;
     // std::cout << "K plate: \n" << Kplt << std::endl;
-    // Scale drilling stabilization with the assembled membrane and bending stiffness.
-    const double max_diag = std::max(Kpln.diagonal().maxCoeff(), Kplt.diagonal().maxCoeff());
-
-    Eigen::Matrix4d Krotz = Eigen::Matrix4d::Identity() * max_diag / 10000.0;
-
-    // Krotz << 1, -0.5, -0.5,
-    //	-0.5, 1, -0.5,
-    //	-0.5, -0.5, 1;
-    // Krotz *=  0.03 * Mat->Young * thickness * Area() / 1000;
-
-    // Krotz.fill(100);
-    // std::cout << "K rotz: \n" << Krotz << std::endl;
-    // std::cout << "-------------------" << std::endl;
-    int indices_rotz[4]{5, 11, 17, 23};
     int indices_pln[8]{0, 1, 6, 7, 12, 13, 18, 19};
     int indices_plt[12]{2, 3, 4, 8, 9, 10, 14, 15, 16, 20, 21, 22};
 
@@ -1078,27 +1118,15 @@ Eigen::MatrixXd QuadPlateElement::StiffnessMatrix()
         }
     }
 
-    for (size_t i = 0; i < 4; i++)
-    {
-        int ir = indices_rotz[i];
-        for (size_t j = 0; j < 4; j++)
-        {
-            int ic = indices_rotz[j];
-            mat(ir, ic) = Krotz(i, j);
-        }
-    }
+    // ドリリング剛性 (u, v, θz)
+    const Eigen::Matrix<double, 12, 12> Kdrl = DrillingStiffness();
+    int indices_drl[12]{0, 1, 5, 6, 7, 11, 12, 13, 17, 18, 19, 23};
+    for (size_t i = 0; i < 12; i++)
+        for (size_t j = 0; j < 12; j++)
+            mat(indices_drl[i], indices_drl[j]) += Kdrl(i, j);
 
-    // std::cout << "K: \n" << mat << std::endl;
-    // std::cout << "-------------------" << std::endl;
-    // std::cout << "rows: " << mat.rows() << "cols: " << mat.cols() << std::endl;
-    Eigen::MatrixXd trMat = trans_matrix();
+    Eigen::MatrixXd trMat = warped_trans_matrix();
 
-    // LocalMatrixd warp_matrix;
-    // warp_matrix = WarpCorrectMatrix1b();
-    // mat = warp_matrix * mat * warp_matrix.transpose();
-    ////matrix *= WarpCorrectMatrix().transpose(); // 不採用
-    // warp_matrix = WarpCorrectMatrix2();
-    // mat = warp_matrix * mat * warp_matrix.transpose();
     return trMat.transpose() * mat * trMat;
 }
 

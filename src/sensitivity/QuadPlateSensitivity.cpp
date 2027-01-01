@@ -1,12 +1,6 @@
 #include "PlateSensitivity.h"
 #include "PlateSensitivityCommon.h"
 
-// 要素側の既知の問題を直すときに、合わせて変える箇所:
-//  - #23 慣性力に反り補正を掛けない → InertialLoadGradient を AreaLoadGradient(向き固定、p = ρ t a) と同じにする
-//  - #24 辺長を面内の長さにする     → EdgeHeightFactor を 0 にする
-//  - #24 M_z の行を加える           → StiffnessEnergyGradient の omega を節点ごとの値 (omega - th_z) にし、
-//                                      節点力の C_z に -h M·μ̂ を加える
-
 namespace PlateSensitivity
 {
 using namespace detail;
@@ -19,17 +13,11 @@ using Mat34 = Eigen::Matrix<double, 3, 4>;
 
 namespace
 {
-// HVecs の辺長は節点の高さの差を含む3次元の長さ
-const double EdgeHeightFactor = 1.0;
-
 const double Sg[4] = {1, -1, 1, -1};                             // 節点の高さ z_i = σ_i h
-const double Rdir[4][2] = {{1, -1}, {1, 1}, {-1, 1}, {-1, -1}};  // 面内のつり合い力 R の向き g_i
-const double DeltaC[4][2] = {{1, 1}, {-1, 1}, {-1, -1}, {1, -1}}; // Δ_R = Σ ε_i·x_i
+const double Rdir[4][2] = {{1, -1}, {1, 1}, {-1, 1}, {-1, -1}};  // 面内のつり合い力 R の向き g_i (Beta=0 の軸の成分)
 
 int Prev(int i) { return (i + 3) % 4; }
 int Next(int i) { return (i + 1) % 4; }
-Vec2 RdirVec(int i) { return Vec2(Rdir[i][0], Rdir[i][1]); }
-Vec2 DeltaVec(int i) { return Vec2(DeltaC[i][0], DeltaC[i][1]); }
 
 // 形状関数の自然座標微分(行が ξ,η)
 Mat24 DShape4(double x, double e)
@@ -67,7 +55,8 @@ struct Local
     Mat2 ai;            // [x3-x1, x4-x2] の逆行列
     Vec2 s;             // 反り補正(法線方向の力)に対応する平均平面の傾き
     Mat24 ub;           // 反り補正後の面内変位 u + σ h s
-    double delta;       // Δ_R
+    Mat2 rot;           // Beta=0 の軸の成分から要素座標の成分への変換
+    double delta;       // Δ_R = Σ ε_i·x_i
     double omega;       // 反り補正(面内の力 R)に対応する面内回転
 
     Local(QuadPlateElement &el, const QuadDisp &u)
@@ -86,6 +75,9 @@ struct Local
         a << x(2) - x(0), x(3) - x(1);
         ai = a.inverse();
         s = ai.transpose() * Vec2(v(2, 2) - v(2, 0), v(2, 3) - v(2, 1));
+        const double cb = std::cos(el.Beta), sb = std::sin(el.Beta);
+        rot << cb, sb,
+            -sb, cb;
         delta = 0;
         omega = 0;
         for (int i = 0; i < 4; i++)
@@ -96,6 +88,8 @@ struct Local
         }
         omega /= delta;
     }
+    Vec2 RdirVec(int i) const { return rot * Vec2(Rdir[i][0], Rdir[i][1]); }
+    Vec2 DeltaVec(int i) const { return -Perp(RdirVec(i)); }
     Vec2 x(int i) const { return X.col(i).head<2>(); }
     double nz(int i) const { return Cross2(x(i) - x(Prev(i)), x(Next(i)) - x(i)); } // 節点の法線(z成分)
 };
@@ -125,10 +119,6 @@ QuadGradient ToGlobal(const Local &lc, const Mat24 &g, double gh, const Vec3 &m0
     G.topRows<2>() = g;
     for (int i = 0; i < 4; i++)
         G(2, i) = Sg[i] * gh / 4;
-    // 要素座標の原点(節点4-1の中点)の移動。反り補正の R の式は原点の位置によるので、慣性力では 0 にならない
-    const Vec2 total = g.rowwise().sum();
-    G.col(0).head<2>() -= total / 2;
-    G.col(3).head<2>() -= total / 2;
     Vec3 m = m0;
     for (int i = 0; i < 4; i++)
         m += lc.X.col(i).cross(Vec3(G.col(i)));
@@ -159,38 +149,41 @@ QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, do
     const double h = lc.h, omega = lc.omega;
     const Mat24 x = lc.X.topRows<2>();
 
-    // 節点の法線の傾き μ̂_i (法線の面内成分は h に比例) と、反り補正後の回転
+    // 節点の法線の傾き μ̂_i (法線の面内成分は h に比例) と、反り補正後の回転。
+    // 反り補正は面内の剛体回転 ω を除くので、膜のひずみと θz - (膜の面内回転) は ω によらず、ω は曲げだけに現れる
     Mat24 mu, tb;
+    Eigen::Vector4d rz; // ω - θz_i
     double nz[4];
     for (int i = 0; i < 4; i++)
     {
         const Vec2 d = x.col(Next(i)) - x.col(Prev(i));
         nz[i] = lc.nz(i);
         mu.col(i) = 2 * Sg[i] / nz[i] * Vec2(-d.y(), d.x());
-        tb.col(i) = lc.th.col(i).head<2>() + omega * h * mu.col(i);
+        rz(i) = omega - lc.th(2, i);
+        tb.col(i) = lc.th.col(i).head<2>() + rz(i) * h * mu.col(i);
     }
 
-    // 辺の係数 (P,T,Q,R,S) と、その (X,Y,Z) に関する微分、中間節点の回転
+    // 辺の係数 (P,T,Q,R,S) と、その (X,Y) に関する微分、中間節点の回転
     Mat28 beta;
     for (int i = 0; i < 4; i++)
         beta.col(i) << tb(1, i), -tb(0, i);
     double dw[4], P[4], T[4], Q[4], R[4], S[4];
     Vec2 st[4];
-    Eigen::Matrix<double, 5, 3> dc[4];
+    Eigen::Matrix<double, 5, 2> dc[4];
     for (int k = 0; k < 4; k++)
     {
         const int i = k, j = Next(k);
-        const double X = x(0, i) - x(0, j), Y = x(1, i) - x(1, j), Z = 2 * h * Sg[i];
-        const double l2 = X * X + Y * Y + EdgeHeightFactor * Z * Z;
+        const double X = x(0, i) - x(0, j), Y = x(1, i) - x(1, j);
+        const double l2 = X * X + Y * Y;
         Eigen::Matrix<double, 5, 1> co;
         co << 1.5 * X, -1.5 * Y, -0.75 * X * Y, Y * Y / 2 - X * X / 4, Y * Y / 4 - X * X / 2;
         co /= l2;
-        dc[k] << 1.5, 0, 0,
-            0, -1.5, 0,
-            -0.75 * Y, -0.75 * X, 0,
-            -X / 2, Y, 0,
-            -X, Y / 2, 0;
-        dc[k] = ((dc[k] - 2 * co * Eigen::RowVector3d(X, Y, EdgeHeightFactor * Z)) / l2).eval();
+        dc[k] << 1.5, 0,
+            0, -1.5,
+            -0.75 * Y, -0.75 * X,
+            -X / 2, Y,
+            -X, Y / 2;
+        dc[k] = ((dc[k] - 2 * co * Eigen::RowVector2d(X, Y)) / l2).eval();
         P[k] = co(0);
         T[k] = co(1);
         Q[k] = co(2);
@@ -204,8 +197,10 @@ QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, do
 
     // 積分点の和
     Mat24 g = Mat24::Zero();   // 面内座標の勾配
-    Mat24 fm = Mat24::Zero();  // 膜の節点力
+    Mat24 fm = Mat24::Zero();  // 膜とドリリング剛性の節点力
+    Eigen::Vector4d mz = Eigen::Vector4d::Zero(); // θz に対する節点力
     Mat28 rb = Mat28::Zero();  // 回転 β (8節点)に対する節点力
+    const double gamma_d = el.DrillingFactor * el.Mat.G() * tp;
     double w_local = 0.0;
     const double gp = 1.0 / std::sqrt(3.0);
     const double Gauss[4][2] = {{-gp, -gp}, {gp, -gp}, {gp, gp}, {-gp, gp}};
@@ -218,8 +213,12 @@ QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, do
         const Mat24 gl = ji * dl;
         {
             const Mat2 H = lc.ub * gl.transpose();
-            const Mat2 N = tp * Stress(H, E, nu);
-            const double w = 0.5 * N.cwiseProduct(H).sum();
+            const Eigen::Vector4d Ni = ShapeFunction4(q[0], q[1]);
+            const double e = lc.th.row(2).dot(Ni) - (H(1, 0) - H(0, 1)) / 2;
+            const Mat2 Nm = tp * Stress(H, E, nu);
+            const Mat2 N = Nm + DrillingStress(gamma_d, e);
+            const double w = 0.5 * Nm.cwiseProduct(H).sum() + gamma_d / 2 * e * e;
+            mz += detJ * gamma_d * e * Ni;
             fm += detJ * N * gl;
             g += detJ * (w * I2 - H.transpose() * N) * gl;
             w_local += detJ * w;
@@ -240,7 +239,6 @@ QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, do
     Mat24 mb;
     for (int i = 0; i < 4; i++)
         mb.col(i) << -rb(1, i), rb(0, i);
-    double gh = 0.0; // h に関する勾配
     for (int k = 0; k < 4; k++)
     {
         const int i = k, j = Next(k);
@@ -252,12 +250,11 @@ QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, do
         mb.col(i) += mk;
         mb.col(j) += mk;
 
-        const Eigen::RowVector3d q =
+        const Eigen::RowVector2d q =
             r0 * (-dc[k].row(0) * dw[k] - dc[k].row(2) * st[k].x() + dc[k].row(3) * st[k].y()) +
             r1 * (dc[k].row(1) * dw[k] + dc[k].row(4) * st[k].x() + dc[k].row(2) * st[k].y());
-        g.col(i) += q.head<2>().transpose();
-        g.col(j) -= q.head<2>().transpose();
-        gh += 2 * Sg[i] * q(2);
+        g.col(i) += q.transpose();
+        g.col(j) -= q.transpose();
     }
 
     // 反り補正(面内の力 R)
@@ -267,28 +264,28 @@ QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, do
     Vec2 lam = Vec2::Zero();
     for (int i = 0; i < 4; i++)
     {
-        fh.col(i) = fm.col(i) - hr * RdirVec(i);
+        fh.col(i) = fm.col(i) - hr * lc.RdirVec(i);
         lam += Sg[i] * fh.col(i);
-        g.col(i) -= omega * hr * DeltaVec(i);
+        g.col(i) -= omega * hr * lc.DeltaVec(i);
     }
     // 反り補正(法線方向の力)
     const Vec2 gamma = h * (lc.ai * lam);
     AddSlopeGradient(lc, gamma, g);
-    // 節点の法線の傾き μ̂
+    // 節点の法線の傾き μ̂ と高さ h
+    double gh = lam.dot(lc.s); // h に関する勾配
     for (int i = 0; i < 4; i++)
     {
-        const Vec2 d = 2 * omega * h * Sg[i] / nz[i] * Vec2(mb(1, i), -mb(0, i));
+        const double mm = mb.col(i).dot(mu.col(i));
+        gh += rz(i) * mm;
+        mz(i) -= h * mm;
+        const Vec2 d = 2 * rz(i) * h * Sg[i] / nz[i] * Vec2(mb(1, i), -mb(0, i));
         g.col(Next(i)) += d;
         g.col(Prev(i)) -= d;
-        AddNodeNormalGradient(lc, i, -omega * h * mb.col(i).dot(mu.col(i)) / nz[i], g);
+        AddNodeNormalGradient(lc, i, -rz(i) * h * mm / nz[i], g);
     }
-    gh += lam.dot(lc.s) + omega * phi;
 
     // 要素の剛性行列との照合
     const Eigen::MatrixXd K = el.StiffnessMatrix();
-    const Eigen::Matrix4d Kdrill = DrillingStiffness<4>(K, lc.L.row(2).transpose());
-    const Eigen::RowVector4d mz = lc.th.row(2) * Kdrill;
-    w_local += 0.5 * mz.dot(lc.th.row(2));
     const double w_elem = CheckedEnergy<24>(K, u, w_local, "QuadPlateElement");
     if (energy != nullptr)
         *energy = w_elem;
@@ -305,54 +302,11 @@ QuadGradient StiffnessEnergyGradient(QuadPlateElement &el, const QuadDisp &u, do
     return ToGlobal(lc, g, gh, m);
 }
 
-// 要素の慣性力は Tᵀ(一様な分布荷重の等価節点力) で、T は反り補正を含む(#23)。
-// 仕事は、補正後の変位 ū_i + ω(-y_i, x_i) と補正前の節点力 A_i q の積の和になる。
+// 慣性力は、向きが固定で一様な面荷重 p = ρ t a と同じ
 QuadGradient InertialLoadGradient(QuadPlateElement &el, const QuadDisp &u, const Eigen::Vector3d &accel)
 {
-    const Local lc(el, u);
-    const Vec3 q = lc.L * (el.Mat.dense * el.thickness.WeightThickness() * accel);
-    const Vec2 qt = q.head<2>();
-    const Vec2 d13 = lc.x(2) - lc.x(0), d24 = lc.x(3) - lc.x(1);
-    const double twice_area = Cross2(d13, d24);
-
-    double area[4], b[4], sum_b = 0, mo = 0; // 節点の負担面積 ∫N_i dA、節点の仕事/面積、面内回転に対するモーメント
-    Vec2 sum_sa = Vec2::Zero();
-    Vec3 fq = Vec3::Zero();
-    Mat34 ut;
-    for (int i = 0; i < 4; i++)
-    {
-        area[i] = (twice_area + lc.nz(i)) / 12;
-        const Vec2 spin(-lc.X(1, i), lc.X(0, i));
-        ut.col(i) << lc.ub.col(i) + lc.omega * spin, lc.v(2, i);
-        b[i] = ut.col(i).dot(q);
-        sum_b += b[i];
-        mo += area[i] * qt.dot(spin);
-        sum_sa += Sg[i] * area[i] * qt;
-        fq += area[i] * ut.col(i);
-    }
-
-    Mat24 g = Mat24::Zero();
-    g.col(2) += sum_b / 12 * Perp(d24);
-    g.col(0) -= sum_b / 12 * Perp(d24);
-    g.col(3) -= sum_b / 12 * Perp(d13);
-    g.col(1) += sum_b / 12 * Perp(d13);
-    for (int i = 0; i < 4; i++)
-    {
-        AddNodeNormalGradient(lc, i, b[i] / 12, g);
-        g.col(i) += lc.omega * area[i] * Vec2(qt.y(), -qt.x()); // ω(-dy_i, dx_i)
-        g.col(i) -= mo * lc.omega / lc.delta * DeltaVec(i);     // dω (Σσ_i g_i = 0 なので s は ω に影響しない)
-    }
-    const Vec2 gamma = lc.h * (lc.ai * sum_sa);
-    AddSlopeGradient(lc, gamma, g);
-
-    const Eigen::Vector4d gz(-gamma(0), -gamma(1), gamma(0), gamma(1));
-    Vec3 m = q.cross(fq);
-    for (int i = 0; i < 4; i++)
-    {
-        const Vec2 ft = area[i] * qt - mo / lc.delta * RdirVec(i);
-        m += lc.v.col(i).cross(Vec3(ft.x(), ft.y(), area[i] * q.z() + gz(i)));
-    }
-    return ToGlobal(lc, g, sum_sa.dot(lc.s), m);
+    const Vec3 p = el.Mat.dense * el.thickness.WeightThickness() * accel;
+    return AreaLoadGradient(el, u, std::vector<Vector>(4, Vector(p.x(), p.y(), p.z())), false);
 }
 
 QuadGradient AreaLoadGradient(QuadPlateElement &el, const QuadDisp &u, const std::vector<Vector> &load_vecs, bool follow_normal)

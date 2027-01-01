@@ -66,13 +66,23 @@ TriGradient StiffnessEnergyGradient(TriPlateElement &el, const TriDisp &u, doubl
     Eigen::Matrix<double, 2, 3> g = Eigen::Matrix<double, 2, 3>::Zero(); // 要素の面内の勾配
     double w_local = 0.0;
 
-    // 膜
+    // 膜とドリリング剛性
     {
         const Eigen::Matrix2d H = v.topRows<2>() * gl.transpose();
         const Eigen::Matrix2d S = Stress(H, E, nu);
         const double w = 0.5 * S.cwiseProduct(H).sum();
         g += tp * area * (w * I2 - H.transpose() * S) * gl;
         w_local += tp * area * w;
+
+        // ドリリング剛性(辺の中点の3点積分)。積分点ごとに変わるのは θz だけ
+        const double gamma = el.DrillingFactor * el.Mat.G() * tp;
+        for (int k = 0; k < 3; k++)
+        {
+            const double e = (th(2, Edge[k][0]) + th(2, Edge[k][1])) / 2 - (H(1, 0) - H(0, 1)) / 2;
+            const double wd = gamma / 2 * e * e;
+            g += area / 3 * (wd * I2 - H.transpose() * DrillingStress(gamma, e)) * gl;
+            w_local += area / 3 * wd;
+        }
     }
 
     // 辺の係数と、中間節点の回転 (β_x, β_y)
@@ -131,8 +141,6 @@ TriGradient StiffnessEnergyGradient(TriPlateElement &el, const TriDisp &u, doubl
     }
 
     const Eigen::MatrixXd K = el.StiffnessMatrix();
-    const Eigen::Matrix3d Kdrill = DrillingStiffness<3>(K, L.row(2).transpose());
-    w_local += 0.5 * th.row(2).dot(th.row(2) * Kdrill);
     const double w_elem = CheckedEnergy<18>(K, u, w_local, "TriPlateElement");
     if (energy != nullptr)
         *energy = w_elem;

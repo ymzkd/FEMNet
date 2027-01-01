@@ -30,15 +30,13 @@ inline Eigen::Matrix2d Stress(const Eigen::Matrix2d &H, double E, double nu)
 inline double Cross2(const Eigen::Vector2d &a, const Eigen::Vector2d &b) { return a.x() * b.y() - a.y() * b.x(); }
 inline Eigen::Vector2d Perp(const Eigen::Vector2d &b) { return Eigen::Vector2d(b.y(), -b.x()); }
 
-// 要素剛性行列(全体座標)から、法線まわりの回転どうしの剛性(ドリリング剛性) N×N を取り出す
-template <int N>
-Eigen::Matrix<double, N, N> DrillingStiffness(const Eigen::MatrixXd &K, const Eigen::Vector3d &ez)
+// ドリリング剛性のエネルギー密度 γ/2 e² (e = θz - ω, ω = (H10 - H01)/2) の、変位勾配 H(u_α,β) に共役な量
+inline Eigen::Matrix2d DrillingStress(double gamma, double e)
 {
-    Eigen::Matrix<double, N, N> k;
-    for (int i = 0; i < N; i++)
-        for (int j = 0; j < N; j++)
-            k(i, j) = ez.dot(K.block<3, 3>(6 * i + 3, 6 * j + 3) * ez);
-    return k;
+    Eigen::Matrix2d S;
+    S << 0, gamma * e / 2,
+        -gamma * e / 2, 0;
+    return S;
 }
 
 // 感度の式が持つひずみエネルギーと、要素の剛性行列によるひずみエネルギーを照合する。

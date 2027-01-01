@@ -36,6 +36,7 @@
 // 座屈解析は Operator側(FEBucklingAnalysis)から利用する。
 %ignore TriPlateElement::GeometricStiffnessMatrix;
 %ignore QuadPlateElement::GeometricStiffnessMatrix;
+%ignore PlaneElementBase::DrillingFactor;
 
 // Ignore Element methods that use Eigen matrices
 %ignore BeamElement::StiffnessMatrix();

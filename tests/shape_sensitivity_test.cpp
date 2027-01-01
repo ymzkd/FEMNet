@@ -4,7 +4,6 @@
 //   2) モデル: 曲面シェル(三角形・四角形、自重+圧力+面荷重+節点荷重、支点ばね)の全節点XYZの感度を、
 //      再解析による差分と比較する
 //   3) 対応しない要素・荷重・剛床を含むモデルで例外になる
-// ドリリング剛性 k_θ は定数とみなして微分しない仕様なので、差分側から k_θ の変化の分を除いて比較する。
 #include <cmath>
 #include <functional>
 #include <iostream>
@@ -61,22 +60,6 @@ bool Throws(F f)
 double Difference(const std::function<double(double)> &f, double h)
 {
     return (8.0 * (f(h) - f(-h)) - (f(2 * h) - f(-2 * h))) / (12.0 * h);
-}
-
-// 要素の法線まわりの回転どうしの剛性 k_θ(現在の実装は全節点で共通の値)と、その回転の2乗和
-double DrillStiffness(const Eigen::MatrixXd &K, const Plane &plane)
-{
-    const Eigen::Vector3d ez = plane.ez.toEigen();
-    return ez.dot(K.block<3, 3>(3, 3) * ez);
-}
-
-double DrillSquare(const Eigen::VectorXd &u, const Plane &plane)
-{
-    const Eigen::Vector3d ez = plane.ez.toEigen();
-    double sum = 0.0;
-    for (int i = 0; i < u.size() / 6; i++)
-        sum += std::pow(ez.dot(u.segment<3>(6 * i + 3)), 2);
-    return sum;
 }
 
 double Work(const std::vector<NodeLoadData> &loads, const Eigen::VectorXd &u)
@@ -161,8 +144,6 @@ void TestElement(const std::string &name, double warp)
         };
 
         auto el = C::Make(nodes, t, mat, beta);
-        const Eigen::MatrixXd K = el.StiffnessMatrix();
-        const double k0 = DrillStiffness(K, el.plane);
         const Grad gk = PlateSensitivity::StiffnessEnergyGradient(el, u);
         const Grad gi = PlateSensitivity::InertialLoadGradient(el, u, accel);
         const Grad ga = PlateSensitivity::AreaLoadGradient(el, u, vecs);
@@ -187,7 +168,7 @@ void TestElement(const std::string &name, double warp)
                 };
                 dk(a, i) = value([&](typename C::Element &e) {
                     const Eigen::MatrixXd Ke = e.StiffnessMatrix();
-                    return 0.5 * u.dot(Ke * u) - 0.5 * (DrillStiffness(Ke, e.plane) - k0) * DrillSquare(u, e.plane);
+                    return 0.5 * u.dot(Ke * u);
                 });
                 di(a, i) = value([&](typename C::Element &e) { return Work(e.InertialForceToNodeLoadData(accel), u); });
                 da(a, i) = value([&](typename C::Element &e) { return Work(e.AreaForceToNodeLoadData(vecs), u); });
@@ -298,23 +279,9 @@ void TestShell(const std::string &name, Mesh mesh)
     CheckError(std::abs(sens.StrainEnergy() / (0.5 * u.dot(Ku)) - 1), 1e-9, name + " strain energy vs u^T K u / 2");
 
     const std::vector<Vector> g = sens.Gradient();
-    const std::vector<Displacement> disp = shell.op->displace;
     FEModel &m = *shell.model;
 
-    // k_θ の変化の分: -½ Σ_e k_θ' Σ_i θ_zi² (変位は固定)。k_θ は節点の移動で変わるが、θ_z は元の形状の値
-    std::vector<double> drill_sq;
-    for (size_t e = 0; e < shell.plate_num; e++)
-    {
-        PlaneElementBase *plate = shell.Plate(e);
-        Eigen::VectorXd ue(6 * plate->NodeNum());
-        int p = 0;
-        for (Node *n : plate->NodesList())
-            for (int j = 0; j < 6; j++)
-                ue(p++) = disp[n->id].displace[j];
-        drill_sq.push_back(DrillSquare(ue, plate->plane));
-    }
-
-    double err = 0, scale = 0, drill = 0, sum[3] = {0, 0, 0};
+    double err = 0, scale = 0, sum[3] = {0, 0, 0};
     for (size_t i = 0; i < m.Nodes.size(); i++)
         for (int a = 0; a < 3; a++)
         {
@@ -327,25 +294,14 @@ void TestShell(const std::string &name, Mesh mesh)
                 x = x0;
                 return v;
             }, 4e-3);
-            const double dk = Difference([&](double d) {
-                x = x0 + d;
-                UpdatePlateElementPlanes(m);
-                double v = 0;
-                for (size_t e = 0; e < shell.plate_num; e++)
-                    v -= 0.5 * drill_sq[e] * DrillStiffness(m.Elements[e]->StiffnessMatrix(), shell.Plate(e)->plane);
-                x = x0;
-                return v;
-            }, 4e-3);
             const double gi = a == 0 ? g[i].x : a == 1 ? g[i].y : g[i].z;
-            err = std::max(err, std::abs(gi - (du - dk)));
+            err = std::max(err, std::abs(gi - du));
             scale = std::max(scale, std::abs(gi));
-            drill = std::max(drill, std::abs(dk));
             sum[a] += gi;
         }
     UpdatePlateElementPlanes(m);
     CheckError(err / scale, 1e-6, name + " gradient of all nodes vs re-analysis");
     CheckError(std::max({std::abs(sum[0]), std::abs(sum[1]), std::abs(sum[2])}) / scale, 1e-9, name + " gradient sum (translation of the whole model)");
-    std::cout << "         (drilling stiffness term not differentiated: " << drill / scale << " of the largest gradient)" << std::endl;
 }
 
 void TestUnsupported()

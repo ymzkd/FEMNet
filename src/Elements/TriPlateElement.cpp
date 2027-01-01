@@ -653,7 +653,7 @@ double TriPlateElement::Area()
 // 被積分関数は2次なので、辺の中点を使う3点積分で正確に計算できる。
 Eigen::Matrix<double, 9, 9> TriPlateElement::DrillingStiffness()
 {
-    const double gamma = DrillingFactor * Mat.G() * std::max(thickness.plane_thick, thickness.plate_thick);
+    const double gamma = DrillingFactor * Mat.G() * thickness.plane_thick;
     const double area = Area();
     Point p[3];
     for (int i = 0; i < 3; i++)

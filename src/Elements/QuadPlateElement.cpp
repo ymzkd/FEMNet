@@ -1037,11 +1037,11 @@ double QuadPlateElement::Area()
 }
 
 // ドリリング剛性(要素座標系、各節点 u, v, θz の 12x12)。法線まわりの節点回転 θz と、膜の変位から決まる要素の面内回転
-// ω = (∂v/∂x - ∂u/∂y)/2 の差に対するペナルティ U = γ/2 ∫(θz - ω)² dA, γ = DrillingFactor・G・t。
-// 膜厚が 0 でも θz が特異にならないよう、t は膜厚と曲げ厚の大きい方とする。
+// ω = (∂v/∂x - ∂u/∂y)/2 の差に対するペナルティ U = γ/2 ∫(θz - ω)² dA, γ = DrillingFactor・G・t (t は膜厚)。
+// 膜厚が 0 の板では u, v と同じく θz にも剛性が付かない。
 Eigen::Matrix<double, 12, 12> QuadPlateElement::DrillingStiffness()
 {
-    const double gamma = DrillingFactor * Mat.G() * std::max(thickness.plane_thick, thickness.plate_thick);
+    const double gamma = DrillingFactor * Mat.G() * thickness.plane_thick;
     const double gp[2] = {-1 / std::sqrt(3.0), 1 / std::sqrt(3.0)};
 
     Eigen::Matrix<double, 12, 12> K = Eigen::Matrix<double, 12, 12>::Zero();

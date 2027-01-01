@@ -1,11 +1,13 @@
 // 板要素のドリリング剛性(法線まわりの回転 θz の剛性)の検証テスト (#13)
 //   1) 三角形要素の零モードが剛体変位の6つだけである(剛体回転に抵抗せず、空回りを残さない)
-//   2) 平板だけのモデルで θz を拘束しなくても解ける(膜厚 0 の場合を含む)
-//   3) ねじれた薄い鋼板で、変形を小さく評価せず、単位系(N-mm, kN-m)によって結果が変わらない
+//   2) 平板だけのモデルで θz を拘束しなくても解ける(膜厚 0 の板は、面内の自由度 u, v, θz を拘束すれば解ける)
+//   3) 係数は膜厚で決まり、膜厚 0 の板では u, v, θz に剛性が付かない(これらが自由なら、剛性のない自由度として検出される)
+//   4) ねじれた薄い鋼板で、変形を小さく評価せず、単位系(N-mm, kN-m)によって結果が変わらない
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -51,8 +53,9 @@ void TestTriZeroModes()
     CheckError(1e-10 / (ev(6) / ev(17)), 1, "三角形 7番目の固有値が0でない");
 }
 
-// 一辺 1 の正方形板。周辺の w だけを単純支持し、θz は全節点で自由。中央に集中荷重 1
-void TestFlatPlate(Thickness t, bool tri, bool fix_uv, const std::string &name)
+// 一辺 1 の正方形板。周辺の w だけを単純支持し、中央に集中荷重 1。
+// fix_inplane: 全節点の面内の自由度 (u, v, θz) を拘束する
+void TestFlatPlate(Thickness t, bool tri, bool fix_inplane, const std::string &name)
 {
     const int n = 16;
     const double E = 1e7, nu = 0.3;
@@ -61,13 +64,13 @@ void TestFlatPlate(Thickness t, bool tri, bool fix_uv, const std::string &name)
         for (int i = 0; i <= n; i++)
         {
             Node nd(j * (n + 1) + i, double(i) / n, double(j) / n, 0);
-            const auto uv = fix_uv ? X : O;
+            const auto uv = fix_inplane ? X : O;
             const auto w = i == 0 || i == n || j == 0 || j == n ? X : O;
-            nd.Fix = Support(uv, uv, w, O, O, O);
+            nd.Fix = Support(uv, uv, w, O, O, uv);
             if (i == 0 && j == 0)
-                nd.Fix = Support(X, X, X, O, O, O);
+                nd.Fix = Support(X, X, X, O, O, uv);
             if (i == n && j == 0)
-                nd.Fix = Support(uv, X, X, O, O, O);
+                nd.Fix = Support(uv, X, X, O, O, uv);
             m->Nodes.push_back(nd);
         }
     Material mat(E, nu);
@@ -83,6 +86,45 @@ void TestFlatPlate(Thickness t, bool tri, bool fix_uv, const std::string &name)
     op.Compute();
     const double D = E * std::pow(t.plate_thick, 3) / (12 * (1 - nu * nu));
     CheckError(std::abs(-op.displace[c].Dz() / (0.0116 / D) - 1), 0.02, name + " 中央たわみ(理論値 0.0116PL²/D との差)");
+}
+
+// 平らな要素の剛性行列から、面内の自由度 (u, v, θz) の部分だけを残す
+template <class Element>
+Eigen::MatrixXd InPlane(Element el)
+{
+    Eigen::MatrixXd K = el.StiffnessMatrix();
+    for (int i = 0; i < K.rows(); i++)
+        for (int j = 0; j < K.cols(); j++)
+            if ((i % 6 >= 2 && i % 6 <= 4) || (j % 6 >= 2 && j % 6 <= 4))
+                K(i, j) = 0;
+    return K;
+}
+
+void TestMembraneThickness()
+{
+    std::vector<Node> n{Node(0, 0, 0, 0), Node(1, 2, 0.3, 0), Node(2, 1.8, 1.5, 0), Node(3, 0.2, 1.2, 0)};
+    const Material mat(1e7, 0.3);
+    for (bool tri : {false, true})
+    {
+        const std::string e = tri ? "三角形" : "四角形";
+        const auto K = [&](Thickness t) {
+            return tri ? InPlane(TriPlateElement(&n[0], &n[1], &n[2], t, mat)) : InPlane(QuadPlateElement(&n[0], &n[1], &n[2], &n[3], t, mat));
+        };
+        const Eigen::MatrixXd K1 = K(Thickness(0.1)), K2 = K(Thickness(0.1, 0.3)), K0 = K(Thickness(0.0, 0.3));
+        CheckError((K2 - K1).cwiseAbs().maxCoeff() / K1.cwiseAbs().maxCoeff(), 1e-12, e + " 面内の剛性が曲げ厚によらない");
+        CheckError(K0.cwiseAbs().maxCoeff() / K1.cwiseAbs().maxCoeff(), 1e-12, e + " 膜厚0で u, v, θz に剛性が付かない");
+
+        std::string msg;
+        try
+        {
+            TestFlatPlate(Thickness(0.0, 0.01), tri, false, e);
+        }
+        catch (const std::runtime_error &ex)
+        {
+            msg = ex.what();
+        }
+        CheckError(msg.find("no stiffness") != std::string::npos ? 0 : 1, 0, e + " 膜厚0で u, v, θz が自由なモデルは、剛性のない自由度として検出される");
+    }
 }
 
 // 幅 1m、長さ 4m、厚さ 12mm、全体で 60°ねじれた鋼板の片持ち。L, F は長さと力の単位換算係数
@@ -124,7 +166,7 @@ int main()
     std::cout << "1) 要素の零モード" << std::endl;
     TestTriZeroModes();
 
-    std::cout << "2) θz を拘束しない平板" << std::endl;
+    std::cout << "2) 平板(膜厚0以外は θz を拘束しない)" << std::endl;
     for (bool tri : {false, true})
     {
         const std::string e = tri ? "三角形" : "四角形";
@@ -132,7 +174,10 @@ int main()
         TestFlatPlate(Thickness(0.0, 0.01), tri, true, e + " 膜厚0");
     }
 
-    std::cout << "3) ねじれた薄い鋼板" << std::endl;
+    std::cout << "3) 膜厚と曲げ厚が異なる板" << std::endl;
+    TestMembraneThickness();
+
+    std::cout << "4) ねじれた薄い鋼板" << std::endl;
     double d[2];
     for (int k = 0; k < 2; k++)
     {

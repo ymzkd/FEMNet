@@ -77,7 +77,9 @@ print("\n2. Setting boundary conditions...")
 # Simply supported plate:
 # - All edge nodes: Fix Uz (transverse displacement) = 0
 # - One corner: Fix Ux, Uy (prevent rigid body motion)
-# - Interior nodes: All in-plane DOFs fixed, Uz and rotations Rx, Ry free
+# - Interior nodes: All DOFs free
+# Rz (drilling rotation) does not need to be fixed: the plate elements have drilling stiffness.
+# Fixing Rz at every node makes the plate too stiff in in-plane bending.
 
 for i in range(model.NodeNum()):
     node = model.GetNode(i)
@@ -94,20 +96,18 @@ for i in range(model.NodeNum()):
     if on_boundary:
         if abs(x) < 1e-6 and abs(y) < 1e-6:
             # Bottom left corner: Pin (Ux, Uy, Uz fixed)
-            node.Fix = Support(FIX, FIX, FIX, FREE, FREE, FIX)
+            node.Fix = Support(FIX, FIX, FIX, FREE, FREE, FREE)
         elif abs(x - a) < 1e-6 and abs(y) < 1e-6:
             # Bottom right corner: Roller in X (Uy, Uz fixed)
-            node.Fix = Support(FREE, FIX, FIX, FREE, FREE, FIX)
+            node.Fix = Support(FREE, FIX, FIX, FREE, FREE, FREE)
         else:
             # Other boundary nodes: Simply supported (Uz fixed)
             # Ux, Uy free for membrane behavior
-            # Rx, Ry free for rotation
-            # Rz fixed (drilling rotation)
-            node.Fix = Support(FREE, FREE, FIX, FREE, FREE, FIX)
+            # Rx, Ry, Rz free for rotation
+            node.Fix = Support(FREE, FREE, FIX, FREE, FREE, FREE)
     else:
-        # Interior nodes: Only fix drilling rotation (Rz)
-        # Ux, Uy, Uz, Rx, Ry are free
-        node.Fix = Support(FREE, FREE, FREE, FREE, FREE, FIX)
+        # Interior nodes: All DOFs free
+        node.Fix = Support(FREE, FREE, FREE, FREE, FREE, FREE)
 
 print(f"   Total DOF: {model.DOFNum()}")
 print(f"   Free DOF: {model.FreeDOFNum()}")
